@@ -48,6 +48,8 @@
 #include <PortTimerController.h>
 PortTimerController io; // สำหรับ io
 Light light;
+
+boolean torestart = false;
 int timezone = 25000;
 void readSoivalue();
 boolean dotState = false;
@@ -69,7 +71,7 @@ Htask *hservice = new Htask();
 // The serial connection to the GPS device
 PZEM004Tv30 pzem(&Serial);
 SoftwareSerial ss(RXPin, TXPin);
-const String version = "226";
+const String version = "228";
 boolean findsoinow = false;
 void findwetair();
 #define xs 40
@@ -2191,6 +2193,8 @@ void setHttp()
     if (p == NULL) {
       port = D5;
       v = "1";
+      p = "D5";
+      
     }
     
     
@@ -2252,8 +2256,8 @@ void setHttp()
 
   server.on("/restart", HTTP_GET, [](AsyncWebServerRequest *request)
             {
-    request->send(200, "application/json", "{\"reset\":\"ok\"}");
-    ESP.restart(); });
+    request->send(200, "application/json", "{\"restart \":\"ok\"}");
+    torestart= true; });
   server.on("/ota", HTTP_GET, [](AsyncWebServerRequest *request)
             {
     request->send(200, "application/json", "{\"status\":\"ok\",\"message\":\"OTA update triggered\"}");
@@ -4002,6 +4006,11 @@ void loop()
     lighttask();
 
     io.update();
+
+    if (torestart)
+    {
+      ESP.restart();
+    }
   }
   else
   {

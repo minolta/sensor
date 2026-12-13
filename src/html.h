@@ -489,6 +489,14 @@ function triggerOTA(){
     alert('OTA request failed: ' + e);
   });
 }
+function triggerrestart(){
+  if(!confirm('Restart now?')) return;
+  fetch('/restart').then(function(r){ return r.json(); }).then(function(d){
+    alert('Restart: ' + (d.message || 'Started'));
+  }).catch(function(e){
+    alert('Restart failed: ' + e);
+  });
+}
 function loadConfigTable(){
   var rows=document.getElementById('cfgrows');
   if(!rows)return;
@@ -658,7 +666,9 @@ else initPage();
 <div><label>UPTIME</label><span id="devUptime">—</span></div>
 <div><label>FREE HEAP</label><span id="devHeap">—</span></div>
 </div>
-<div class="navlinks"><a href="/">Status JSON</a><a href="/ping">Ping test</a><a href="#" onclick="triggerOTA();return false;">Direct OTA</a></div>
+<div class="navlinks"><a href="/">Status JSON</a><a href="/ping">Ping test</a><a href="#" onclick="triggerOTA();return false;">Direct OTA</a>
+ <a href="#" onclick="triggerrestart();return false;">restart</a></div>
+
 </header>
 <div class="main-grid">
 <section class="panel telemetry">
@@ -706,6 +716,7 @@ else initPage();
 <button class="btn btn-add" type="button" onClick="exportConfig()">Export Config</button>
 <button class="btn btn-add" type="button" onClick="document.getElementById('importFile').click()">Import Config</button>
 <button class="btn btn-add" style="background:#7c3aed;color:#fff;" type="button" onClick="triggerOTA()">Direct OTA</button>
+<button class="btn btn-add" style="background:#7c3aed;color:#fff;" type="button" onClick="triggerrestart()">Restart</button>
 <input type="file" id="importFile" style="display:none" accept=".json,.cfg,.txt" onChange="importConfig(event)">
 </div>
 <div class="footer-actions">
