@@ -126,6 +126,9 @@ public:
         if (job == NULL)
             job = p;
 
+        if (htask == NULL || !htask->isReady() || !htask->readstatus())
+            return 0;
+
         float h = htask->geth();
         // printf(" hl %f <= %f <= %f",job->hlow,h,job->hhigh);
         if (job->hlow <= h && h <= job->hhigh)

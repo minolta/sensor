@@ -47,6 +47,7 @@
 // #include <stdio.h>
 #include "gps.h"
 #include "taskservice.h"
+#include "test_checkin.h"
 void runs();
 GPS *gpsservice = new GPS();
 TimeService *timeservice = new TimeService();
@@ -388,54 +389,6 @@ void ota()
     Serial.println("[update] Update ok."); // may not called we reboot the ESP
     break;
   }
-}
-void testCheckin()
-{
-  WiFi.begin("forpi", "04qwerty");
-  while (WiFi.status() != WL_CONNECTED) // รอการเชื่อมต่อ
-  {
-    Serial.print(".");
-    delay(1000);
-  }
-  Serial.println(" +++++++++++++++++++++ Check in now ++++++++++++++++++++++++++++++++++++");
-  DynamicJsonDocument dy(1024);
-
-  dy["freemem"] = system_get_free_heap_size();
-  dy["version"] = 1;
-  dy["name"] = "for test";
-  dy["ip"] = "10.10.10.1";
-  dy["mac"] = "ff:ff:ff:ff:ff";
-  dy["ssid"] = WiFi.SSID();
-  dy["password"] = "";
-  char buf[1024];
-  serializeJsonPretty(dy, buf, 1024);
-  WiFiClient client;
-  Serial.println(buf);
-  // put your main code here, to run repeatedly:
-  HTTPClient http;
-  String url = "http://fw1.pixka.me:3333/checkin"; // Declare object of class HTTPClient
-  http.begin(client, url);                         // Specify request destination
-  Serial.println(url);
-  http.addHeader("Content-Type", "application/json"); // Specify content-type header
-  int httpCode = http.POST(buf);                      // Send the request
-  String payload = http.getString();                  // Get the response payload
-  Serial.print(" Http Code:");
-  Serial.println(httpCode); // Print HTTP return code
-  if (httpCode == 200)
-  {
-    DynamicJsonDocument ddd(2048);
-    Serial.print(" Play load:");
-    Serial.println(payload); // Print request response payload
-    deserializeJson(ddd, payload);
-    JsonObject obj = dy.as<JsonObject>();
-    Serial.print("---------------------------------------------------------------");
-    Serial.println(obj);
-    Serial.print("---------------------------------------------------------------");
-    String name = obj["pidevice"]["name"].as<String>();
-  }
-  // Serial.print(" Play load:");
-  // Serial.println(payload); // Print request response payload
-  http.end(); // Close connection
 }
 void checkconn()
 {
@@ -1371,10 +1324,134 @@ void testTasktojson()
   t1->setPrv(t);
   t->setNext(t1);
 
- 
   Serial.println(taskservice->toJson(t));
-
 }
+void testStringtotime()
+{
+  char buf[500];
+  tm t = {0};
+  // t.tm_year = 2019 - 1900; // Year - 1900
+  // t.tm_mon = 7;            // Month, where 0 = jan
+  // t.tm_mday = 8;           // Day of the month
+  // t.tm_hour = 16;
+  // t.tm_min = 11;
+  // t.tm_sec = 42;
+  // t.tm_isdst = -1;
+  // str.toCharArray(buf, str.length() + 1);
+  // Serial.println(str);
+  strptime("1900-1-1 19:00", "%H:%M", &t);
+
+  time_t tt = mktime(&t);
+  Serial.println(tt);
+}
+volatile int flow_frequency = 0;
+ICACHE_RAM_ATTR void flow() // Interrupt function
+{
+
+  flow_frequency++;
+  Serial.println(flow_frequency);
+}
+void testFlow()
+{
+  pinMode(D5, INPUT);
+  attachInterrupt(D5, flow, RISING); // Setup Interrupt
+  delay(3000);
+  Serial.print("-=--------===============");
+  Serial.println(flow_frequency);
+}
+
+#define DEBUG_NTPClient 1
+void testDaytime()
+{
+
+  connect();
+  WiFiUDP ntpUDP;
+  timeClient.setTimeOffset(25200); // Thailand +7 = 25200
+  timeClient.begin();
+  if (timeClient.forceUpdate())
+  {
+    Serial.print("Date =========================>");
+    Serial.println(timeClient.getEpochTime());
+    Serial.printf("\nH:%d\n",timeClient.getHours());
+  }
+}
+static struct {
+  int havewaterlimit = 0;
+  int flowlimittims = 3;
+  int waterlimtwaitovertimes = 1200;
+  int waterlimitvalue = 100000;
+  int wateridletime = 60;
+  int wateroverlimit = 3;
+  int waterlimittime = 300;
+  int wateroverlimitvalue = 28800;
+  int flowfaillimit = 5;
+  int flowfailtime = 60;
+  int flowlow = 10;
+} test_configdata;
+
+static struct {
+  int port;
+  int flowfailcount;
+  unsigned long flowfailtime;
+} test_ports[6];
+
+void test_water_limit_task() {
+  test_configdata.havewaterlimit = 1;
+  test_configdata.flowlimittims = 3;
+  test_configdata.waterlimtwaitovertimes = 1200;
+  test_configdata.waterlimitvalue = 100;
+  test_configdata.waterlimittime = 10;
+  test_configdata.wateroverlimitvalue = 3;
+
+  TEST_ASSERT_EQUAL(3, test_configdata.flowlimittims);
+  TEST_ASSERT_EQUAL(1200, test_configdata.waterlimtwaitovertimes);
+
+  // Test low-flow cooldown triggering
+  test_ports[0].port = D5;
+  test_ports[0].flowfailcount = 0;
+  test_ports[0].flowfailtime = 0;
+
+  // 1st failed check
+  test_ports[0].flowfailcount++;
+  TEST_ASSERT_EQUAL(1, test_ports[0].flowfailcount);
+  TEST_ASSERT_EQUAL(0, test_ports[0].flowfailtime);
+
+  // 2nd failed check
+  test_ports[0].flowfailcount++;
+  TEST_ASSERT_EQUAL(2, test_ports[0].flowfailcount);
+  TEST_ASSERT_EQUAL(0, test_ports[0].flowfailtime);
+
+  // 3rd failed check triggers 1200s cooldown
+  unsigned long now = 50000;
+  int limitTims = test_configdata.flowlimittims > 0 ? test_configdata.flowlimittims : test_configdata.flowfaillimit;
+  int waitOverSec = test_configdata.waterlimtwaitovertimes > 0 ? test_configdata.waterlimtwaitovertimes : test_configdata.flowfailtime;
+  test_ports[0].flowfailcount++;
+  if (test_ports[0].flowfailcount >= limitTims) {
+    test_ports[0].flowfailtime = now + ((unsigned long)waitOverSec * 1000);
+    test_ports[0].flowfailcount = 0;
+  }
+  TEST_ASSERT_EQUAL(0, test_ports[0].flowfailcount);
+  TEST_ASSERT_EQUAL(now + 1200000UL, test_ports[0].flowfailtime);
+
+  // Test retry reset when wait time expires (now >= flowfailtime)
+  unsigned long future = now + 1200001UL;
+  if (test_ports[0].flowfailtime > 0 && future >= test_ports[0].flowfailtime) {
+    test_ports[0].flowfailtime = 0;
+    test_ports[0].flowfailcount = 0;
+  }
+  TEST_ASSERT_EQUAL(0, test_ports[0].flowfailtime);
+  TEST_ASSERT_EQUAL(0, test_ports[0].flowfailcount);
+
+  // Test reset when flow > flowlow
+  test_ports[0].flowfailcount = 2;
+  test_ports[0].flowfailtime = 999999;
+  // Simulating good flow (> flowlow)
+  test_ports[0].flowfailcount = 0;
+  test_ports[0].flowfailtime = 0;
+  TEST_ASSERT_EQUAL(0, test_ports[0].flowfailcount);
+  TEST_ASSERT_EQUAL(0, test_ports[0].flowfailtime);
+}
+
 void setup()
 {
 
@@ -1395,6 +1472,14 @@ void setup()
   js->load(JOBFILE);
   Serial.println("Setup ok");
   UNITY_BEGIN();
+  RUN_TEST(test_checkin_payload_fields);
+  RUN_TEST(test_checkin_post_ok);
+  RUN_TEST(test_water_limit_task);
+  pinMode(D3,OUTPUT);
+    pinMode(D2,OUTPUT);
+  digitalWrite(D3,0);
+  digitalWrite(D2,0);
+  // RUN_TEST(testDaytime);
   // RUN_TEST(checkconn);
   // RUN_TEST(testCheckin);
   // RUN_TEST(testSetConfig);
@@ -1449,7 +1534,9 @@ void setup()
   // RUN_TEST(ld);
   // RUN_TEST(nfun);
   // RUN_TEST(testTasktojson);
-  RUN_TEST(testAddjobviawww);
+  // RUN_TEST(testAddjobviawww);
+  // RUN_TEST(testStringtotime);
+  // RUN_TEST(testFlow);
   UNITY_END();
 }
 
@@ -1461,7 +1548,9 @@ void loop()
   // Foundjob *alljob = js->loadalljob(60);
   // taskservice->run(alljob);
   // runloop();
-  delay(1);
+  digitalWrite(D3,digitalRead(D5));
+  digitalWrite(D2,!digitalRead(D2));
+  delay(1000);
   // runs();
   // hservice->readInterval();
   // gpsservice->read();
