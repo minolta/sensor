@@ -281,8 +281,15 @@ public:
 
     void runLoop()
     {
+        if (htask == NULL || !htask->isReady())
+            return;
+
+        float hval = htask->read();
+        if (!htask->readstatus())
+            return;
+
         Foundjob *timejobs = jobservice->loadjobByt();
-        Foundjob *alljob = jobservice->loadjobByh(htask->read(), timejobs);
+        Foundjob *alljob = jobservice->loadjobByh(hval, timejobs);
         // jobservice->printFound(alljob);
         run(alljob);
         updateExce();
@@ -315,6 +322,12 @@ public:
      */
     void run(Foundjob *foundjobs)
     {
+        if (htask != NULL && (!htask->isReady() || !htask->readstatus()))
+        {
+            Serial.println(F("Cannot read sensor or device target, job exit not run"));
+            memlogAdd(MEMLOG_ERROR, -1, "Sensor read fail - job exit");
+            return;
+        }
         Foundjob *i = foundjobs;
         while (foundjobs != NULL)
         {

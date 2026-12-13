@@ -43,7 +43,11 @@
 #include <Wire.h>
 #include <ir_Midea.h>
 #include <time.h>
+#include "Light.h"
 
+#include <PortTimerController.h>
+PortTimerController io; // สำหรับ io
+Light light;
 int timezone = 25000;
 void readSoivalue();
 boolean dotState = false;
@@ -65,7 +69,7 @@ Htask *hservice = new Htask();
 // The serial connection to the GPS device
 PZEM004Tv30 pzem(&Serial);
 SoftwareSerial ss(RXPin, TXPin);
-const String version = "222";
+const String version = "226";
 boolean findsoinow = false;
 void findwetair();
 #define xs 40
@@ -171,20 +175,23 @@ int AirValue = 840;
 int WaterValue = 470;
 // boolean checkconnect();
 void readSht();
-class Wifidata {
+class Wifidata
+{
 public:
   char ssid[50];
   char password[50];
 };
 Wifidata wifidata;
 
-class DS18b20 {
+class DS18b20
+{
 public:
   float c;
   float f;
   float t;
 };
-struct {
+struct
+{
   int D1value = OUTPUT;
   int D1initvalue = 0;
   int D2value = OUTPUT;
@@ -201,11 +208,13 @@ struct {
   int D8initvalue = 0;
 
 } portconfig;
-extern "C" {
+extern "C"
+{
 #include "user_interface.h"
 }
 
-class Portio {
+class Portio
+{
 public:
   int port;
   int value;
@@ -224,17 +233,20 @@ public:
 };
 
 Portio ports[ioport];
-class Dhtbuffer {
+class Dhtbuffer
+{
 public:
   float h;
   float t;
   int count;
 };
-struct {
+struct
+{
   String save = "";
 } saveconfig;
 
-struct {
+struct
+{
   int readtmpvalue = 120;
   int a0readtime = 120;
   float va0 = 0.5;
@@ -298,7 +310,7 @@ struct {
   int flowlimittims = 3;             // จำนวนครั้งที่การไหลไม่เกินกำหนด
   int flowfailcount = 3;             // จำนวนครั้งที่น้ำไม่ไหล (default 3)
   int waterlimtwaitovertimes = 1200; // เวลาหยุดดูดน้ำเมื่อใช้น้ำไม่เกินกำหนด (วินาที)
-  int flowwaittimes = 1200; // เวลาหยุดดูดน้ำเมื่อน้ำไม่ไหล (วินาที, default 1200)
+  int flowwaittimes = 1200;          // เวลาหยุดดูดน้ำเมื่อน้ำไม่ไหล (วินาที, default 1200)
   int havefastport = 0;
   int fastport1status = 0;
   int fastport0status = 0;
@@ -333,9 +345,19 @@ struct {
   int acfan = 0;
   int acswing = 0;
   int actimer = 0;
+
+  int havelight = 0;  // สำหรับบอกว่าใช้กำเปิดปิดไฟ auto ผ่าน PIR
+  int lightpir = D5;  // Port สำหรับ อ่าน PIR
+  int lightport = D6; // port สำหรับคุม relay
+  int lightA0 = A0;
+  int lightLightThreshold = 500; // ระดับแสงกำหนดเปิด
+  int lightopentime = 0;         // เวลา เปิด ไฟ
+  int lightdetectime = 0;        // เวลาสำหรับหน่วงก่อนเปิดไฟ
+
 } configdata;
 
-struct {
+struct
+{
   unsigned int pm1 = 0;
   unsigned int pm2_5 = 0;
   unsigned int pm10 = 0;
@@ -351,11 +373,13 @@ int getPort(String);
  *
  * @param request
  */
-void setTimestamp(AsyncWebServerRequest *request) {
+void setTimestamp(AsyncWebServerRequest *request)
+{
   char *endptr;
   const char *c_str = request->getParam("t")->value().c_str();
   unsigned long t = strtoul(c_str, &endptr, 10);
-  if (*endptr == '\0' && endptr != c_str) {
+  if (*endptr == '\0' && endptr != c_str)
+  {
     Serial.print("Conversion successful. The unsigned long value is: ");
     Serial.println(t);
     difftimevalue = t - (millis() / 1000);
@@ -365,14 +389,16 @@ void setTimestamp(AsyncWebServerRequest *request) {
         "{\"message\":\"Conversion successful. The unsigned long value is: " +
         t + String("\"}");
     request->send(200, "application/json", re);
-  } else
+  }
+  else
     request->send(500, "application/json", "{\"message\":\"ERROR Convert\"}");
 
   // หาเวลา diff เวลาเรียก time stamp จะเอา diff ไปบวกกับ millis()
   // ทำให้ได้ค่าเวลาที่จริง
 }
 
-void finddry(AsyncWebServerRequest *request) {
+void finddry(AsyncWebServerRequest *request)
+{
 
   int dryvalue = analogRead(soisensorPin);
   String s = "{\"airvalue\":" + String(dryvalue) + String("}");
@@ -384,7 +410,8 @@ void finddry(AsyncWebServerRequest *request) {
   // หาเวลา diff เวลาเรียก time stamp จะเอา diff ไปบวกกับ millis()
   // ทำให้ได้ค่าเวลาที่จริง
 }
-void findwet(AsyncWebServerRequest *request) {
+void findwet(AsyncWebServerRequest *request)
+{
 
   int wetvalue = analogRead(soisensorPin);
   String s = "{\"wetvalue\":" + String(wetvalue) + String("}");
@@ -396,8 +423,21 @@ void findwet(AsyncWebServerRequest *request) {
   // หาเวลา diff เวลาเรียก time stamp จะเอา diff ไปบวกกับ millis()
   // ทำให้ได้ค่าเวลาที่จริง
 }
+void setuplight()
+{
 
-void loadconfigtoram() {
+  light.setDetectDelayMs(configdata.lightdetectime * 1000);
+  light.setHoldTime(configdata.lightopentime * 1000);
+  light.setLightPin(configdata.lightA0);
+  light.setLightThreshold(configdata.lightLightThreshold);
+  light.setLedpin(configdata.lightport);
+  light.setPIRpin(configdata.lightpir);
+  light.setLightThreshold(configdata.lightLightThreshold);
+  light.begin();
+  Serial.println("Set up light");
+}
+void loadconfigtoram()
+{
   Serial.println("Load config to ram");
   configdata.maxconnecttimeout =
       cfg.getIntConfig("maxconnecttimeout", 60); // 1 for test ap mode
@@ -476,7 +516,7 @@ void loadconfigtoram() {
 
   configdata.flowchecktime = cfg.getIntConfig("flowchecktime", 10);
   configdata.flowfaillimit = cfg.getIntConfig("flowfaillimit", 5); // ครั้งที่สูบไม่ขึ้น
-  configdata.flowfailtime = cfg.getIntConfig("flowfailtime", 60); // เวลาหยุดสูบน้ำ
+  configdata.flowfailtime = cfg.getIntConfig("flowfailtime", 60);  // เวลาหยุดสูบน้ำ
   configdata.flowlimittims = cfg.getIntConfig("flowlimittims", 3);
   configdata.flowfailcount =
       cfg.getIntConfig("flowfailcount", configdata.flowlimittims);
@@ -504,7 +544,8 @@ void loadconfigtoram() {
   if (configdata.irledpin < 0)
     configdata.irledpin = D4;
   configdata.irpin = configdata.irledpin;
-  if (configdata.haveir || configdata.irledpin == b_led) {
+  if (configdata.haveir || configdata.irledpin == b_led)
+  {
     digitalWrite(b_led, HIGH);
   }
   configdata.actemp = cfg.getIntConfig("actemp", 25);
@@ -513,6 +554,17 @@ void loadconfigtoram() {
   configdata.acswing = cfg.getIntConfig("acswing", 0);
   configdata.actimer = cfg.getIntConfig("actimer", 0);
   configdata.acpower = cfg.getIntConfig("acpower", 0);
+
+  configdata.havelight = cfg.getIntConfig("havelight", 0);
+  configdata.lightdetectime = cfg.getIntConfig("lightdetectime", 5); // หน่วงเวลา
+  configdata.lightopentime = cfg.getIntConfig("lightopentime", 500); // เวลาในการเปิด
+  configdata.lightLightThreshold = cfg.getIntConfig("lightLightthreshold", 500);
+  configdata.lightpir = cfg.getIntConfig("lightpir", D5);   // port ที่ต่อ PIR
+  configdata.lightport = cfg.getIntConfig("lightport", D6); // ต่อ relay
+  if (configdata.havelight)
+  {
+    setuplight();
+  }
   memlogSetSlots(cfg.getIntConfig("logslots", 16));
 }
 
@@ -605,7 +657,8 @@ Ticker flipper;
 #define PORTADDRESS 400
 #define WIFIADDRESS 50
 
-class Displayslot {
+class Displayslot
+{
 public:
   String head;
   String description;
@@ -613,8 +666,10 @@ public:
   String foot;
   String foot2;
 } displayslot;
-void dd() {
-  if (oledok) {
+void dd()
+{
+  if (oledok)
+  {
     display.clear();
     // print head
     display.setTextAlignment(TEXT_ALIGN_CENTER);
@@ -636,7 +691,8 @@ void dd() {
     display.display();
   }
 }
-ICACHE_RAM_ATTR void waterlimitinterrup() {
+ICACHE_RAM_ATTR void waterlimitinterrup()
+{
 
   wateruse++;         // นับจำนวนน้ำที่ไหลผ่าน Sensor
   idlewaterlimit = 0; // บอกว่ามีการใช้อยู่
@@ -654,7 +710,8 @@ ICACHE_RAM_ATTR void flow() // Interrupt function
 void displayTOTM(float d) { tm1.showNumberDec(d); }
 
 // สำหรับจำนวนลิตรเข้ามาเพื่อเติมน้ำ
-void openwater() {
+void openwater()
+{
   // if (server.hasArg("w"))
   // {
   //     int watertorefill = server.arg("w").toInt();
@@ -670,8 +727,10 @@ void openwater() {
   //     server.send(200, "application/json", buf);
   // }
 }
-void updateRTC() {
-  if (configdata.havertc) {
+void updateRTC()
+{
+  if (configdata.havertc)
+  {
     // long t = timeClient.getEpochTime();
     // Serial.println(t);
     // // 946659600 = timestamp sine 2000 - 1 -1 - 0:0:0 - 25200 GTM+7
@@ -679,34 +738,54 @@ void updateRTC() {
     // rtcObject.SetDateTime(manual);
   }
 }
-int getPort(String p) {
-  if (p == "D1") {
+int getPort(String p)
+{
+  if (p == "D1")
+  {
     return D1;
-  } else if (p == "D2") {
+  }
+  else if (p == "D2")
+  {
     return D2;
-  } else if (p == "D3") {
+  }
+  else if (p == "D3")
+  {
     return D3;
-  } else if (p == "D5") {
+  }
+  else if (p == "D5")
+  {
     return D5;
-  } else if (p == "D6") {
+  }
+  else if (p == "D6")
+  {
     return D6;
-  } else if (p == "D7") {
+  }
+  else if (p == "D7")
+  {
     return D7;
-  } else if (p == "D8") {
+  }
+  else if (p == "D8")
+  {
     return D8;
-  } else if (p == "D4") {
+  }
+  else if (p == "D4")
+  {
     return D4;
   }
 
   return -1;
 }
-void updateNTP() {
-  if (timeClient.update()) {
+void updateNTP()
+{
+  if (timeClient.update())
+  {
 
-    if (timeservice != NULL) {
+    if (timeservice != NULL)
+    {
       timeservice->setTime(timeClient.getEpochTime());
     }
-    if (gps != NULL) {
+    if (gps != NULL)
+    {
       gps->setTime(timeClient.getEpochTime());
     }
     formattedDate = timeClient.getFormattedDate();
@@ -725,13 +804,17 @@ void updateNTP() {
   }
 }
 
-void portcheck() {
+void portcheck()
+{
 
-  for (int i = 0; i < ioport; i++) {
+  for (int i = 0; i < ioport; i++)
+  {
 
     unsigned long t = millis();
-    if (configdata.havewater) {
-      if (ports[i].run == 1 && ports[i].flowchecktime <= t) {
+    if (configdata.havewater)
+    {
+      if (ports[i].run == 1 && ports[i].flowchecktime <= t)
+      {
         memlogTask("flow", i);
         if (flow_frequency <=
             configdata.flowlow) // ดูค่าใน flow_frequency
@@ -752,15 +835,18 @@ void portcheck() {
                                 : (configdata.waterlimtwaitovertimes > 0
                                        ? configdata.waterlimtwaitovertimes
                                        : 1200);
-          if (ports[i].flowfailcount >= limitTims) {
+          if (ports[i].flowfailcount >= limitTims)
+          {
             errormessage = "Flow fail count is  " +
                            String(ports[i].flowfailcount) + " spend " +
                            String(waitOverSec);
             memlogAdd(MEMLOG_ERROR, ports[i].flowfailcount, errormessage);
             ports[i].flowfailtime =
                 t + ((unsigned long)waitOverSec * 1000); // กำหนดเวลาหยุดทำงาน
-            ports[i].flowfailcount = 0; // reset count for next attempt
-          } else {
+            ports[i].flowfailcount = 0;                  // reset count for next attempt
+          }
+          else
+          {
             message = "Open pump but no flow off pump";
             errormessage = "Have flow " + String(flow_frequency) + " < " +
                            String(configdata.flowlow) + " off pump ";
@@ -768,7 +854,9 @@ void portcheck() {
             Serial.println(message);
             flow_frequency = 0;
           }
-        } else {
+        }
+        else
+        {
           message = "Have flow " + String(flow_frequency) + " > " +
                     String(configdata.flowlow) + " runok set next check ";
           errormessage = "";
@@ -786,7 +874,8 @@ void portcheck() {
     }
     // end job
 
-    if (ports[i].run == 1 && ports[i].endtime <= t) {
+    if (ports[i].run == 1 && ports[i].endtime <= t)
+    {
       Serial.println("Check port");
       Serial.print("Port  ");
       Serial.println(ports[i].port);
@@ -800,7 +889,8 @@ void portcheck() {
     }
   }
 }
-void readA0() {
+void readA0()
+{
   //   int sensorValue = analog.readA0();
 
   Serial.print("ADC 10 bit = ");
@@ -832,14 +922,16 @@ void readA0() {
   a0value = psi;
   // rawvalue = sensorValue;
 }
-void updateTime() {
+void updateTime()
+{
   WiFiClient client;
   HTTPClient http;
   http.begin(client, configdata.updatetimestampurl);
 
   int httpResponseCode = http.GET();
 
-  if (httpResponseCode == 200) {
+  if (httpResponseCode == 200)
+  {
     String payload = http.getString();
     Serial.println("HTTP Response Code: " + String(httpResponseCode));
     Serial.println("Received JSON:");
@@ -854,78 +946,109 @@ void updateTime() {
     char *endptr;
     unsigned long number = strtoul(tt.c_str(), &endptr, 10);
 
-    if (*endptr == '\0') {
+    if (*endptr == '\0')
+    {
       Serial.print("Conversion successful: ");
       Serial.println(number);
       timestamp = number;
       difftimevalue = number - (millis() / 1000);
       timeClient.setEpochTime(number);
-    } else {
+    }
+    else
+    {
       Serial.print("Conversion failed. Found non-numeric character: ");
       Serial.println(*endptr);
     }
-  } else {
+  }
+  else
+  {
     Serial.print("HTTP request failed, error code: ");
     Serial.println(httpResponseCode);
   }
 
   http.end();
 }
-void setwifi() {
+void setwifi()
+{
   // server.send(200, "text/html", index_html);
 }
-String intToPinmode(int i) {
-  if (i == 0) {
+String intToPinmode(int i)
+{
+  if (i == 0)
+  {
     return String("Input");
-  } else {
+  }
+  else
+  {
     return String("Output");
   }
 }
-String intToLogic(int i) {
-  if (i == 0) {
+String intToLogic(int i)
+{
+  if (i == 0)
+  {
     return String("Low");
-  } else {
+  }
+  else
+  {
     return String("High");
   }
 }
-String intToEnable(int i) {
-  if (i == 0) {
+String intToEnable(int i)
+{
+  if (i == 0)
+  {
     return String("Disable");
-  } else {
+  }
+  else
+  {
     return String("Enable");
   }
 }
-void readPm() {
+void readPm()
+{
   Serial.println("Update PM");
   int index = 0;
   char value;
   char previousValue;
   int have = 0;
-  while (mySerial.available()) {
+  while (mySerial.available())
+  {
     have = 1;
     value = mySerial.read();
-    if ((index == 0 && value != 0x42) || (index == 1 && value != 0x4d)) {
+    if ((index == 0 && value != 0x42) || (index == 1 && value != 0x4d))
+    {
       Serial.println("Cannot find the data header.");
       message = "Cannot find the data header.";
       break;
     }
 
     if (index == 4 || index == 6 || index == 8 || index == 10 || index == 12 ||
-        index == 14) {
+        index == 14)
+    {
       previousValue = value;
-    } else if (index == 5) {
+    }
+    else if (index == 5)
+    {
       pmdata.pm1 = 256 * previousValue + value;
-    } else if (index == 7) {
+    }
+    else if (index == 7)
+    {
       pmdata.pm2_5 = 256 * previousValue + value;
-    } else if (index == 9) {
+    }
+    else if (index == 9)
+    {
       pmdata.pm10 = 256 * previousValue + value;
-    } else if (index > 15) {
+    }
+    else if (index > 15)
+    {
       break;
     }
     index++;
   }
 
-  if (have) {
+  if (have)
+  {
     memlogTask("pm", pmdata.pm2_5);
     while (mySerial.available())
       mySerial.read();
@@ -933,7 +1056,8 @@ void readPm() {
   }
 }
 
-void setport() {
+void setport()
+{
 
   pinMode(D1, OUTPUT); // เป็น output
   pinMode(D2, OUTPUT);
@@ -942,19 +1066,22 @@ void setport() {
   digitalWrite(D3, portconfig.D3initvalue);
   if (portconfig.D5value == 0)
     pinMode(D5, INPUT_PULLUP);
-  else {
+  else
+  {
     pinMode(D5, portconfig.D5value);
     digitalWrite(D5, portconfig.D5initvalue);
   }
   if (portconfig.D6value == 0)
     pinMode(D6, INPUT_PULLUP);
-  else {
+  else
+  {
     pinMode(D6, portconfig.D6value);
     digitalWrite(D6, portconfig.D6initvalue);
   }
   if (portconfig.D7value == 0)
     pinMode(D7, INPUT_PULLUP);
-  else {
+  else
+  {
     pinMode(D7, portconfig.D7value);
     digitalWrite(D7, portconfig.D7initvalue);
   }
@@ -983,7 +1110,8 @@ void setport() {
   ports[6].defaultvalue = portconfig.D6initvalue;
   pinMode(D4, OUTPUT);
 }
-void readDHT() {
+void readDHT()
+{
   // readdhtstate = 1;
 
   // // Delay between measurements.
@@ -1025,16 +1153,19 @@ void readDHT() {
 
   // readdhtstate = 0;
 }
-time_t realtime() {
+time_t realtime()
+{
   return (time_t)(millis() / 1000) + difftimevalue + timezone;
 }
 size_t makeStatusJson(char *buf, size_t cap);
-String makeStatus() {
+String makeStatus()
+{
   makeStatusJson(g_statusJsonBuf, sizeof(g_statusJsonBuf));
   return String(g_statusJsonBuf);
 }
 
-size_t makeStatusJson(char *buf, size_t cap) {
+size_t makeStatusJson(char *buf, size_t cap)
+{
   if (buf == nullptr || cap < 128)
     return 0;
 
@@ -1092,7 +1223,8 @@ size_t makeStatusJson(char *buf, size_t cap) {
   doc["wateruse"] = wateruse;
   if (configdata.havesonic)
     doc["distance"] = distance;
-  else {
+  else
+  {
     doc["distance"] = "-1";
   }
   doc["tmp"] = tmpvalue;
@@ -1126,12 +1258,14 @@ size_t makeStatusJson(char *buf, size_t cap) {
   doc["currentflow"] = flow_frequency;
   doc["totalflow"] = totalflow_frequency;
   doc["errormessage"] = errormessage;
-  if (cfg.getIntConfig("havepm25")) {
+  if (cfg.getIntConfig("havepm25"))
+  {
     doc["pm25"] = pmdata.pm2_5;
     doc["pm1"] = pmdata.pm1;
     doc["pm10"] = pmdata.pm10;
   }
-  if (cfg.getIntConfig("havertc")) {
+  if (cfg.getIntConfig("havertc"))
+  {
     // RtcDateTime currentTime = rtcObject.GetDateTime(); // get the time from
     // the RTC
 
@@ -1179,19 +1313,42 @@ size_t makeStatusJson(char *buf, size_t cap) {
   //  Serial.print(gps.location.lat(), 6);
   // Serial.print(F(","));
   // Serial.print(gps.location.lng(), 6);
-  if (configdata.havegps) {
+  if (configdata.havegps)
+  {
+  }
+
+  String statusJson = io.getAllPortStatusJson();
+  DynamicJsonDocument statusDoc(2048);
+  DeserializationError err = deserializeJson(statusDoc, statusJson);
+
+  if (!err)
+  {
+    // กรณี 1A: ใส่ทั้ง object {"millis": ..., "ports": [...]} ไว้ใต้ key "ports_status"
+    doc["ports_status"] = statusDoc.as<JsonVariant>();
+
+    // หรือ กรณี 1B: ถ้าต้องการเฉพาะ array ของพอร์ตไว้ใต้ key "ports" ให้ใช้บรรทัดนี้แทน:
+    // dd["ports"] = statusDoc["ports"];
+  }
+  else
+  {
+    doc["ports_status_error"] = err.c_str();
   }
   const size_t n = serializeJson(doc, buf, cap);
   return (n > 0) ? n : 0;
 }
 
-boolean addTorun(int port, int delay, int value, int wait) {
+boolean addTorun(int port, int delay, int value, int wait)
+{
+
   unsigned long t = millis();
   if (delay > counttime)
     counttime = delay;
-  for (int i = 0; i < ioport; i++) {
-    if (ports[i].port == port) {
-      if (ports[i].flowfailtime > 0 && t >= ports[i].flowfailtime) {
+  for (int i = 0; i < ioport; i++)
+  {
+    if (ports[i].port == port)
+    {
+      if (ports[i].flowfailtime > 0 && t >= ports[i].flowfailtime)
+      {
         // Expiration of wait period: reset flowfailtime and flowfailcount to
         // retry
         ports[i].flowfailtime = 0;
@@ -1226,14 +1383,16 @@ boolean addTorun(int port, int delay, int value, int wait) {
   return false;
 }
 
-long microsecondsToCentimeters(long microseconds) {
+long microsecondsToCentimeters(long microseconds)
+{
   // The speed of sound is 340 m/s or 29 microseconds per centimeter.
   // The ping travels out and back, so to find the distance of the
   // object we take half of the distance travelled.
   return microseconds / 29 / 2;
 }
 
-long ma() {
+long ma()
+{
   long duration, cm;
   pinMode(pingPin, OUTPUT);
   digitalWrite(pingPin, LOW);
@@ -1244,7 +1403,8 @@ long ma() {
   pinMode(inPin, INPUT);
   duration = pulseIn(inPin, HIGH);
   cm = microsecondsToCentimeters(duration);
-  if (oledok) {
+  if (oledok)
+  {
     display.clear();
     display.print("distance:");
     display.println(cm);
@@ -1252,7 +1412,8 @@ long ma() {
   }
   return cm;
 }
-void stopfill() {
+void stopfill()
+{
   // doc["fillwater"] = fordisplay;
   // fordisplay = 0;
   // doc["stopfill"] = "ok";
@@ -1260,14 +1421,17 @@ void stopfill() {
   // server.send(200, "application/json", jsonChar);
 }
 
-void ota() {
+void ota()
+{
   Serial.println("OTA NOW ===================+++++++++++------------------");
-  if (WiFi.status() != WL_CONNECTED) {
+  if (WiFi.status() != WL_CONNECTED)
+  {
     message = "OTA skipped (no WiFi)";
     memlogAdd(MEMLOG_OTA, -1, message);
     return;
   }
-  if (oledok) {
+  if (oledok)
+  {
     displayslot.description = "OTA";
     dd();
   }
@@ -1280,7 +1444,8 @@ void ota() {
   Serial.println(url);
   const uint32_t otaSpace = ESP.getFreeSketchSpace();
   Serial.printf("OTA free space: %u bytes\n", otaSpace);
-  if (otaSpace > 0 && otaSpace < 490000) {
+  if (otaSpace > 0 && otaSpace < 490000)
+  {
     message = String("OTA skip: only ") + otaSpace + "B free";
     memlogAdd(MEMLOG_OTA, -2, message);
     Serial.println(F("OTA: not enough partition space (use 4M1M or 1M "
@@ -1292,7 +1457,8 @@ void ota() {
 
   Serial.println("return #################### " + error +
                  "###########################3");
-  switch (ret) {
+  switch (ret)
+  {
   case HTTP_UPDATE_FAILED:
     Serial.println("[update] Update failed. : " +
                    ESPhttpUpdate.getLastErrorString());
@@ -1300,7 +1466,8 @@ void ota() {
     memlogAdd(MEMLOG_OTA, ESPhttpUpdate.getLastError(), message);
     break;
   case HTTP_UPDATE_NO_UPDATES:
-    if (oledok) {
+    if (oledok)
+    {
       displayslot.description = "No update";
       displayslot.foot2 = " No update";
       dd();
@@ -1310,7 +1477,8 @@ void ota() {
     memlogAdd(MEMLOG_OTA, 0, message);
     break;
   case HTTP_UPDATE_OK:
-    if (oledok) {
+    if (oledok)
+    {
       displayslot.description = "New FW";
       displayslot.foot2 = " New update";
       dd();
@@ -1321,24 +1489,28 @@ void ota() {
   }
 }
 
-void checkin() {
+void checkin()
+{
   static int checkinFails = 0;
 
-  if (WiFi.status() != WL_CONNECTED) {
+  if (WiFi.status() != WL_CONNECTED)
+  {
     Serial.println(F("checkin: WiFi not connected"));
     message = "Checkin skipped (no WiFi)";
     memlogAdd(MEMLOG_CHECKIN, -1, message);
     reconnectWifiNow();
     return;
   }
-  if (configdata.checkinurl.length() == 0) {
+  if (configdata.checkinurl.length() == 0)
+  {
     Serial.println(F("checkin: checkinurl empty"));
     message = "Checkin skipped (no URL)";
     memlogAdd(MEMLOG_CHECKIN, -2, message);
     return;
   }
 
-  if (oledok) {
+  if (oledok)
+  {
     displayslot.description = "checkin";
     dd();
   }
@@ -1354,7 +1526,8 @@ void checkin() {
 
   char body[768];
   const size_t n = serializeJson(doc, body, sizeof(body));
-  if (n >= sizeof(body)) {
+  if (n >= sizeof(body))
+  {
     Serial.println(F("checkin: request JSON too large for buffer"));
     message = "Checkin payload buffer overflow";
     memlogAdd(MEMLOG_CHECKIN, -3, message);
@@ -1373,20 +1546,25 @@ void checkin() {
   const int httpCode = http.POST(reinterpret_cast<uint8_t *>(body), n);
   (void)http.getString(); // drain response (required before end / reuse)
 
-  if (httpCode == HTTP_CODE_OK) {
+  if (httpCode == HTTP_CODE_OK)
+  {
     checkinFails = 0;
-    if (oledok) {
+    if (oledok)
+    {
       displayslot.foot2 = "checkin ok";
       dd();
     }
     message = "Check in ok";
     memlogAdd(MEMLOG_CHECKIN, httpCode, message);
-  } else {
+  }
+  else
+  {
     message = "Checkin failed HTTP " + String(httpCode);
     Serial.printf("checkin: HTTP error %d\n", httpCode);
     memlogAdd(MEMLOG_CHECKIN, httpCode, message);
     checkinFails++;
-    if (checkinFails >= 2) {
+    if (checkinFails >= 2)
+    {
       checkinFails = 0;
       reconnectWifiNow();
     }
@@ -1395,7 +1573,8 @@ void checkin() {
   http.end();
 }
 
-void writeResponse(WiFiClient &client, JsonObject &json) {
+void writeResponse(WiFiClient &client, JsonObject &json)
+{
   client.println("HTTP/1.1 200 OK");
   client.println("Content-Type: application/json");
   client.println("Access-Control-Allow-Origin: *");
@@ -1403,16 +1582,24 @@ void writeResponse(WiFiClient &client, JsonObject &json) {
   client.println();
   serializeJsonPretty(json, client);
 }
-bool readRequest(WiFiClient &client) {
+bool readRequest(WiFiClient &client)
+{
   bool currentLineIsBlank = true;
-  while (client.connected()) {
-    if (client.available()) {
+  while (client.connected())
+  {
+    if (client.available())
+    {
       char c = client.read();
-      if (c == '\n' && currentLineIsBlank) {
+      if (c == '\n' && currentLineIsBlank)
+      {
         return true;
-      } else if (c == '\n') {
+      }
+      else if (c == '\n')
+      {
         currentLineIsBlank = true;
-      } else if (c != '\r') {
+      }
+      else if (c != '\r')
+      {
         currentLineIsBlank = false;
       }
     }
@@ -1420,19 +1607,22 @@ bool readRequest(WiFiClient &client) {
   return false;
 }
 
-void reada0() {
+void reada0()
+{
 
   a0value = analog.readA0();
   psi = analog.readPsi(cfg.getDobuleConfig("va0"),
                        cfg.getDobuleConfig("sensorvalue"));
-  if (cfg.getIntConfig("haveoled") && otatime % 30 == 0) {
+  if (cfg.getIntConfig("haveoled") && otatime % 30 == 0)
+  {
     Serial.println("READ A0");
     Serial.print("A0 value:");
     Serial.println(a0value);
   }
 }
 
-void readTmp() {
+void readTmp()
+{
   Serial.println("READ DS");
   // tmpvalue = ds.readDs();
 }
@@ -1454,7 +1644,8 @@ void readTmp() {
 //     // server.send(200, "application/json", jsonChar);
 // }
 
-void readAm2320() {
+void readAm2320()
+{
   // pfTemp = am2320.readTemperature();
   // pfHum = am2320.readHumidity();
   // dhtbuffer.t = pfTemp;
@@ -1462,22 +1653,27 @@ void readAm2320() {
   // dhtbuffer.count = 120; // update buffer life time
 }
 void readam() { readAm2320(); }
-void senddata() {
+void senddata()
+{
 
-  if (WiFi.status() == WL_CONNECTED) { // Check WiFi connection status
+  if (WiFi.status() == WL_CONNECTED)
+  { // Check WiFi connection status
 
     digitalWrite(b_led, 1);
     checkin();
     ota();
     digitalWrite(b_led, 0);
-  } else {
+  }
+  else
+  {
     // if (!WiFi.reconnect())
     // {
     //     ESP.restart();
     // }
   }
 }
-void getRtc() {
+void getRtc()
+{
   // Serial.println("Update RTC");
   // RtcDateTime currentTime = rtcObject.GetDateTime(); // get the time from the
   // RTC
@@ -1502,12 +1698,15 @@ void getRtc() {
   // M = currentTime.Month();
   // d = currentTime.Day();
 }
-void readRTC() {
-  if (cfg.getIntConfig("havertc")) {
+void readRTC()
+{
+  if (cfg.getIntConfig("havertc"))
+  {
     getRtc();
   }
 }
-void inden() {
+void inden()
+{
   displaycounter++;
   displayshtcount++;
   displaytmp++;
@@ -1531,19 +1730,22 @@ void inden() {
   checkconnectiontime++;
   updatetimecounter++;
   dotState = !dotState;
-  if (apmode) {
+  if (apmode)
+  {
     apmodetime++;
   }
   if (counttime > 0)
     counttime--;
+  digitalWrite(b_led, !digitalRead(b_led));
 
   if (!readdhtstate && canuseled && !configdata.haveir &&
-      (configdata.irledpin != b_led)) {
+      (configdata.irledpin != b_led))
+  {
     ledstatus = !digitalRead(b_led);
-    digitalWrite(b_led, ledstatus);
   }
   // ถ้ามีการหยุดปั๊มให้
-  if (configdata.havewaterlimit) {
+  if (configdata.havewaterlimit)
+  {
     idlewaterlimit++;
   }
   if (waterlimitime > 0)
@@ -1552,24 +1754,31 @@ void inden() {
   kt.run();
 }
 
-void setAPMode() {
-  if (WiFi.status() != WL_CONNECTED) {
+void setAPMode()
+{
+  if (WiFi.status() != WL_CONNECTED)
+  {
     String mac = WiFi.macAddress();
     WiFi.softAP("ESP-Sensor" + mac, "12345678");
     IPAddress IP = WiFi.softAPIP();
     Serial.println(IP.toString());
     apmode = 1;
-  } else {
+  }
+  else
+  {
   }
 }
 
-void printIPAddressOfHost(const char *host) {
+void printIPAddressOfHost(const char *host)
+{
   IPAddress resolvedIP;
-  if (!WiFi.hostByName(host, resolvedIP)) {
+  if (!WiFi.hostByName(host, resolvedIP))
+  {
     Serial.println("DNS lookup failed.  Count..." + String(wifitimeout));
     Serial.flush();
     wifitimeout++;
-    if (wifitimeout > 5 && cfg.getIntConfig("havetorestart")) {
+    if (wifitimeout > 5 && cfg.getIntConfig("havetorestart"))
+    {
       reconnectWifiNow();
     }
   }
@@ -1578,13 +1787,16 @@ void printIPAddressOfHost(const char *host) {
   Serial.println(resolvedIP);
 }
 
-static void sendConfigJson(AsyncWebServerRequest *request) {
+static void sendConfigJson(AsyncWebServerRequest *request)
+{
   File f = LittleFS.open("/config.cfg", "r");
-  if (!f) {
+  if (!f)
+  {
     request->send(500, "application/json", "{}");
     return;
   }
-  if (f.size() == 0) {
+  if (f.size() == 0)
+  {
     f.close();
     request->send(200, "application/json", "{}");
     return;
@@ -1593,7 +1805,8 @@ static void sendConfigJson(AsyncWebServerRequest *request) {
   AsyncResponseStream *response =
       request->beginResponseStream("application/json");
   uint8_t buf[256];
-  while (f.available()) {
+  while (f.available())
+  {
     const size_t n = f.read(buf, sizeof(buf));
     if (n == 0)
       break;
@@ -1603,7 +1816,8 @@ static void sendConfigJson(AsyncWebServerRequest *request) {
   request->send(response);
 }
 
-static void sendConfigDescJson(AsyncWebServerRequest *request) {
+static void sendConfigDescJson(AsyncWebServerRequest *request)
+{
   request->send_P(200, "application/json", CONFIG_DESC_JSON);
 }
 
@@ -1613,11 +1827,13 @@ static IRMideaAC *acServer = nullptr;
 static int acServerPin = -1;
 
 void sendMideaACCommand(bool power, int temp, int mode, int fan, int swing = -1,
-                        int timerMins = -1) {
+                        int timerMins = -1)
+{
   int pin = configdata.irledpin;
   if (pin < 0)
     pin = D4;
-  if (acServer == nullptr || acServerPin != pin) {
+  if (acServer == nullptr || acServerPin != pin)
+  {
     if (acServer != nullptr)
       delete acServer;
     acServer = new IRMideaAC(pin);
@@ -1632,7 +1848,8 @@ void sendMideaACCommand(bool power, int temp, int mode, int fan, int swing = -1,
     temp = 30;
   acServer->setTemp(temp);
 
-  switch (mode) {
+  switch (mode)
+  {
   case 0:
     acServer->setMode(kMideaACAuto);
     break;
@@ -1653,7 +1870,8 @@ void sendMideaACCommand(bool power, int temp, int mode, int fan, int swing = -1,
     break;
   }
 
-  switch (fan) {
+  switch (fan)
+  {
   case 0:
     acServer->setFan(kMideaACFanAuto);
     break;
@@ -1671,20 +1889,28 @@ void sendMideaACCommand(bool power, int temp, int mode, int fan, int swing = -1,
     break;
   }
 
-  if (swing >= 0) {
+  if (swing >= 0)
+  {
     configdata.acswing = swing ? 1 : 0;
   }
-  if (configdata.acswing) {
+  if (configdata.acswing)
+  {
     acServer->setSwingVToggle(true);
-  } else {
+  }
+  else
+  {
     acServer->setSwingVToggle(false);
   }
 
-  if (timerMins >= 0) {
+  if (timerMins >= 0)
+  {
     configdata.actimer = timerMins;
-    if (timerMins > 0) {
+    if (timerMins > 0)
+    {
       acServer->setOffTimer(timerMins);
-    } else {
+    }
+    else
+    {
       acServer->setOffTimer(0);
     }
   }
@@ -1702,7 +1928,8 @@ void sendMideaACCommand(bool power, int temp, int mode, int fan, int swing = -1,
   cfg.addConfig("actimer", configdata.actimer);
 }
 
-void handleACControl(AsyncWebServerRequest *request) {
+void handleACControl(AsyncWebServerRequest *request)
+{
   bool power = configdata.acpower != 0;
   int temp = configdata.actemp;
   int mode = configdata.acmode;
@@ -1710,31 +1937,44 @@ void handleACControl(AsyncWebServerRequest *request) {
   int swing = configdata.acswing;
   int timerMins = -1;
 
-  if (request->hasArg("power")) {
+  if (request->hasArg("power"))
+  {
     String pVal = request->arg("power");
     if (pVal == "1" || pVal == "on" || pVal == "true")
       power = true;
     else if (pVal == "0" || pVal == "off" || pVal == "false")
       power = false;
   }
-  if (request->hasArg("temp")) {
+  if (request->hasArg("temp"))
+  {
     temp = request->arg("temp").toInt();
-  } else if (request->hasArg("tmp")) {
+  }
+  else if (request->hasArg("tmp"))
+  {
     temp = request->arg("tmp").toInt();
-  } else if (request->hasArg("t")) {
+  }
+  else if (request->hasArg("t"))
+  {
     temp = request->arg("t").toInt();
   }
-  if (request->hasArg("mode")) {
+  if (request->hasArg("mode"))
+  {
     mode = request->arg("mode").toInt();
-  } else if (request->hasArg("m")) {
+  }
+  else if (request->hasArg("m"))
+  {
     mode = request->arg("m").toInt();
   }
-  if (request->hasArg("fan")) {
+  if (request->hasArg("fan"))
+  {
     fan = request->arg("fan").toInt();
-  } else if (request->hasArg("f")) {
+  }
+  else if (request->hasArg("f"))
+  {
     fan = request->arg("f").toInt();
   }
-  if (request->hasArg("swing")) {
+  if (request->hasArg("swing"))
+  {
     String sVal = request->arg("swing");
     if (sVal == "1" || sVal == "on" || sVal == "true")
       swing = 1;
@@ -1742,7 +1982,9 @@ void handleACControl(AsyncWebServerRequest *request) {
       swing = 0;
     else
       swing = sVal.toInt();
-  } else if (request->hasArg("sw")) {
+  }
+  else if (request->hasArg("sw"))
+  {
     String sVal = request->arg("sw");
     if (sVal == "1" || sVal == "on" || sVal == "true")
       swing = 1;
@@ -1750,7 +1992,9 @@ void handleACControl(AsyncWebServerRequest *request) {
       swing = 0;
     else
       swing = sVal.toInt();
-  } else if (request->hasArg("s")) {
+  }
+  else if (request->hasArg("s"))
+  {
     String sVal = request->arg("s");
     if (sVal == "1" || sVal == "on" || sVal == "true")
       swing = 1;
@@ -1759,15 +2003,24 @@ void handleACControl(AsyncWebServerRequest *request) {
     else
       swing = sVal.toInt();
   }
-  if (request->hasArg("timer")) {
+  if (request->hasArg("timer"))
+  {
     timerMins = request->arg("timer").toInt();
-  } else if (request->hasArg("offtimer")) {
+  }
+  else if (request->hasArg("offtimer"))
+  {
     timerMins = request->arg("offtimer").toInt();
-  } else if (request->hasArg("timerof")) {
+  }
+  else if (request->hasArg("timerof"))
+  {
     timerMins = request->arg("timerof").toInt();
-  } else if (request->hasArg("tmr")) {
+  }
+  else if (request->hasArg("tmr"))
+  {
     timerMins = request->arg("tmr").toInt();
-  } else if (request->hasArg("tm")) {
+  }
+  else if (request->hasArg("tm"))
+  {
     timerMins = request->arg("tm").toInt();
   }
 
@@ -1781,15 +2034,16 @@ void handleACControl(AsyncWebServerRequest *request) {
   request->send(200, "application/json", resp);
 }
 
-void setHttp() {
+void setHttp()
+{
 
   if (WiFi.status() != WL_CONNECTED)
     return; // ออกเลยถ้าไม่ต่อ wifi
 
-  server.on("/logs", HTTP_GET, [](AsyncWebServerRequest *request) {
-    request->send_P(200, "text/html", logs_html);
-  });
-  server.on("/logs.json", HTTP_GET, [](AsyncWebServerRequest *request) {
+  server.on("/logs", HTTP_GET, [](AsyncWebServerRequest *request)
+            { request->send_P(200, "text/html", logs_html); });
+  server.on("/logs.json", HTTP_GET, [](AsyncWebServerRequest *request)
+            {
     char *buf = memlogJsonBuffer();
     const size_t cap = memlogJsonBufferSize();
     if (memlogWriteJson(buf, cap, version.c_str()) == 0) {
@@ -1798,12 +2052,11 @@ void setHttp() {
           "{\"logs\":[],\"count\":0,\"max\":0,\"heap\":0,\"error\":\"json\"}");
       return;
     }
-    request->send(200, "application/json", buf);
-  });
-  server.on("/logs/clear", HTTP_GET, [](AsyncWebServerRequest *request) {
+    request->send(200, "application/json", buf); });
+  server.on("/logs/clear", HTTP_GET, [](AsyncWebServerRequest *request)
+            {
     memlogClear();
-    request->send(200, "application/json", "{\"ok\":1}");
-  });
+    request->send(200, "application/json", "{\"ok\":1}"); });
   // server.on("/dht", DHTtoJSON);
   // server.on("/pressure", PressuretoJSON);
   // server.on("/ktype", KtypetoJSON);
@@ -1815,7 +2068,8 @@ void setHttp() {
 
   // server.on("/scanwifi", scanwifi);
 
-  server.onNotFound([](AsyncWebServerRequest *request) {
+  server.onNotFound([](AsyncWebServerRequest *request)
+                    {
     if (request->method() == HTTP_OPTIONS) {
       AsyncWebServerResponse *response =
           request->beginResponse(204, "text/html", "not found");
@@ -1828,45 +2082,43 @@ void setHttp() {
     } else {
       request->send(404, "text/plain", "");
     }
-    request->send(404);
-  });
-  server.on("/setconfigwww", HTTP_GET, [](AsyncWebServerRequest *request) {
-    request->send_P(200, "text/html", configfile_html);
-  });
-  server.on("/setwwwconfig", HTTP_GET, [](AsyncWebServerRequest *request) {
-    request->send_P(200, "text/html", configfile_html);
-  });
-  server.on("/configdesc.json", HTTP_GET, [](AsyncWebServerRequest *request) {
-    sendConfigDescJson(request);
-  });
+    request->send(404); });
+  server.on("/setconfigwww", HTTP_GET, [](AsyncWebServerRequest *request)
+            { request->send_P(200, "text/html", configfile_html); });
+  server.on("/setwwwconfig", HTTP_GET, [](AsyncWebServerRequest *request)
+            { request->send_P(200, "text/html", configfile_html); });
+  server.on("/configdesc.json", HTTP_GET, [](AsyncWebServerRequest *request)
+            { sendConfigDescJson(request); });
 
   //-------------------------------------------------------------------------------------------------------------------------
-  server.on("/resetconfig", HTTP_GET, [](AsyncWebServerRequest *request) {
+  server.on("/resetconfig", HTTP_GET, [](AsyncWebServerRequest *request)
+            {
     cfg.resettodefault();
     loadconfigtoram();
     request->send(200, "application/json",
                   "{\"setconfig\":\"ok\",\"value\":\"ok\"}");
-    ESP.restart();
-  });
-  server.on("/setconfig", HTTP_GET, [](AsyncWebServerRequest *request) {
+    ESP.restart(); });
+  server.on("/setconfig", HTTP_GET, [](AsyncWebServerRequest *request)
+            {
     String v = request->arg("configname");
     String value = request->arg("value");
     cfg.addConfig(v, value);
     loadconfigtoram();
     request->send(200, "application/json",
-                  "{\"setconfig\":\"" + v + "\",\"value\":\"" + value + "\"}");
-  });
+                  "{\"setconfig\":\"" + v + "\",\"value\":\"" + value + "\"}"); });
 
-  server.on("/removeconfig", HTTP_GET, [](AsyncWebServerRequest *request) {
+  server.on("/removeconfig", HTTP_GET, [](AsyncWebServerRequest *request)
+            {
     String v = request->arg("configname");
     cfg.remove(v);
     loadconfigtoram();
-    request->send(200, "application/json", "{\"remove\":\"" + v + "\"}");
-  });
+    request->send(200, "application/json", "{\"remove\":\"" + v + "\"}"); });
   //-------------------------------------------------------------------------------------------------------------------------
   server.on("/config", HTTP_GET,
-            [](AsyncWebServerRequest *request) { sendConfigJson(request); });
-  server.on("/", HTTP_GET, [](AsyncWebServerRequest *request) {
+            [](AsyncWebServerRequest *request)
+            { sendConfigJson(request); });
+  server.on("/", HTTP_GET, [](AsyncWebServerRequest *request)
+            {
     makeStatusJson(g_statusJsonBuf, sizeof(g_statusJsonBuf));
     AsyncWebServerResponse *response = request->beginResponse(
         200, "application/json; charset=utf-8", g_statusJsonBuf);
@@ -1874,11 +2126,11 @@ void setHttp() {
     response->addHeader("Access-Control-Max-Age", "10000");
     response->addHeader("Access-Control-Allow-Methods", "PUT,POST,GET,OPTIONS");
     response->addHeader("Access-Control-Allow-Headers", "*");
-    request->send(response);
-  });
+    request->send(response); });
   //------------------------------------------------------------------------------------------------------------------------
 
-  server.on("/scanwifi", HTTP_GET, [](AsyncWebServerRequest *request) {
+  server.on("/scanwifi", HTTP_GET, [](AsyncWebServerRequest *request)
+            {
     DynamicJsonDocument dy(jsonbuffersize);
     char buf[jsonbuffersize];
     int n = WiFi.scanNetworks();
@@ -1889,10 +2141,10 @@ void setHttp() {
       dy[ss] = WiFi.RSSI(i);
     }
     serializeJsonPretty(dy, buf, jsonbuffersize);
-    request->send(200, "application/json", buf);
-  });
+    request->send(200, "application/json", buf); });
   //------------------------------------------------------------------------------------------------------------------------
-  server.on("/run", HTTP_GET, [](AsyncWebServerRequest *request) {
+  server.on("/run", HTTP_GET, [](AsyncWebServerRequest *request)
+            {
     Serial.println("Run");
     String p = request->arg("port");
     char b[jsonbuffersize];
@@ -1940,7 +2192,20 @@ void setHttp() {
       port = D5;
       v = "1";
     }
-    addTorun(port, d.toInt(), v.toInt(), w.toInt());
+    
+    
+    // addTorun(port, d.toInt(), v.toInt(), w.toInt());
+    
+    io.setPort(p.c_str(),v.toInt(),d.toFloat());
+    char logmsg[100];
+    snprintf(logmsg, sizeof(logmsg), "run port%s delay logic ", &port);
+    memlogAdd(MEMLOG_TASK, 1, logmsg);  
+
+
+
+
+
+
     dy["status"] = "ok";
     dy["port"] = p;
     dy["runtime"] = d;
@@ -1955,8 +2220,7 @@ void setHttp() {
     response->addHeader("Access-Control-Max-Age", "10000");
     response->addHeader("Access-Control-Allow-Methods", "PUT,POST,GET,OPTIONS");
     response->addHeader("Access-Control-Allow-Headers", "*");
-    request->send(response);
-  });
+    request->send(response); });
   //------------------------------------------------------------------------------------------------------------------------
 
   // server.on("/setconfig", setconfig);
@@ -1966,40 +2230,42 @@ void setHttp() {
   // server.on("/readam", readam);
   // server.on("/status", status);
   // server.on("/reset", reset);
-  server.on("/checkin", HTTP_GET, [](AsyncWebServerRequest *request) {
+  server.on("/checkin", HTTP_GET, [](AsyncWebServerRequest *request)
+            {
     checkintime = configdata.checkintime + 1;
-    request->send(200, "application/json", "{\"Check in\":\"ok\"}");
-  });
+    request->send(200, "application/json", "{\"Check in\":\"ok\"}"); });
 
   server.on("/ping", HTTP_GET,
-            [](AsyncWebServerRequest *request) { handlePingRequest(request); });
+            [](AsyncWebServerRequest *request)
+            { handlePingRequest(request); });
 
-  server.on("/reset", HTTP_GET, [](AsyncWebServerRequest *request) {
+  server.on("/reset", HTTP_GET, [](AsyncWebServerRequest *request)
+            {
     request->send(200, "application/json", "{\"reset\":\"ok\"}");
-    ESP.restart();
-  });
+    ESP.restart(); });
 
-  server.on("/findsoi", HTTP_GET, [](AsyncWebServerRequest *request) {
+  server.on("/findsoi", HTTP_GET, [](AsyncWebServerRequest *request)
+            {
     findsoinow = true;
     request->send(200, "application/json",
-                  "{\"findsoi\":\"ok\",\"date\":\"" + fulldate() + "\"}");
-  });
+                  "{\"findsoi\":\"ok\",\"date\":\"" + fulldate() + "\"}"); });
 
-  server.on("/restart", HTTP_GET, [](AsyncWebServerRequest *request) {
+  server.on("/restart", HTTP_GET, [](AsyncWebServerRequest *request)
+            {
     request->send(200, "application/json", "{\"reset\":\"ok\"}");
-    ESP.restart();
-  });
-  server.on("/ota", HTTP_GET, [](AsyncWebServerRequest *request) {
+    ESP.restart(); });
+  server.on("/ota", HTTP_GET, [](AsyncWebServerRequest *request)
+            {
     request->send(200, "application/json", "{\"status\":\"ok\",\"message\":\"OTA update triggered\"}");
-    ota();
-  });
-  server.on("/update", HTTP_GET, [](AsyncWebServerRequest *request) {
+    ota(); });
+  server.on("/update", HTTP_GET, [](AsyncWebServerRequest *request)
+            {
     request->send(200, "application/json", "{\"status\":\"ok\",\"message\":\"OTA update triggered\"}");
-    ota();
-  });
+    ota(); });
   //-------------------------------------------------------------------------------------------------------------------------
   // server.on("/timer", runtimer);
-  server.on("/timer", HTTP_GET, [](AsyncWebServerRequest *request) {
+  server.on("/timer", HTTP_GET, [](AsyncWebServerRequest *request)
+            {
     DynamicJsonDocument doc(jsonbuffersize);
     String time = request->arg("time"); // เวลาที่ทำงานงาน
     String message = request->arg("closetime");
@@ -2024,12 +2290,13 @@ void setHttp() {
     response->addHeader("Access-Control-Max-Age", "10000");
     response->addHeader("Access-Control-Allow-Methods", "PUT,POST,GET,OPTIONS");
     response->addHeader("Access-Control-Allow-Headers", "*");
-    request->send(response);
-  });
+    request->send(response); });
 
-  if (configdata.havewater) {
+  if (configdata.havewater)
+  {
     Serial.println("Set http for function /openwater");
-    server.on("/openwater", HTTP_GET, [](AsyncWebServerRequest *request) {
+    server.on("/openwater", HTTP_GET, [](AsyncWebServerRequest *request)
+              {
       if (request->hasArg("w")) {
         int watertorefill = request->arg("w").toInt();
         fordisplay =
@@ -2041,19 +2308,18 @@ void setHttp() {
         char buf[255];
         sprintf(buf, "{\"open\": %d}", fordisplay);
         request->send(200, "application/json", buf);
-      }
-    });
+      } });
     //------------------------------------------------------------------------------------------------------------------------
 
-    server.on("/stopfill", HTTP_GET, [](AsyncWebServerRequest *request) {
+    server.on("/stopfill", HTTP_GET, [](AsyncWebServerRequest *request)
+              {
       DynamicJsonDocument doc(jsonbuffersize);
       doc["fillwater"] = fordisplay;
       fordisplay = 0;
       doc["stopfill"] = "ok";
       char buf[jsonbuffersize];
       serializeJsonPretty(doc, buf, jsonbuffersize);
-      request->send(200, "application/json", buf);
-    });
+      request->send(200, "application/json", buf); });
   }
   // // closetime parameter have to show on oled
   // server.on("/setclosetime", runtimer); // time parameter to count
@@ -2066,12 +2332,13 @@ void setHttp() {
   server.on("/setair", handleACControl);
   server.on("/settemp", handleACControl);
 
-  server.on("/ac/on", [](AsyncWebServerRequest *request) {
+  server.on("/ac/on", [](AsyncWebServerRequest *request)
+            {
     sendMideaACCommand(true, configdata.actemp, configdata.acmode,
                        configdata.acfan);
-    request->send(200, "application/json", "{\"status\":\"ok\",\"power\":1}");
-  });
-  server.on("/onair", [](AsyncWebServerRequest *request) {
+    request->send(200, "application/json", "{\"status\":\"ok\",\"power\":1}"); });
+  server.on("/onair", [](AsyncWebServerRequest *request)
+            {
     int temp = configdata.actemp;
     int swing = configdata.acswing;
     int timerMins = -1;
@@ -2126,27 +2393,28 @@ void setHttp() {
     String resp = "{\"status\":\"ok\",\"power\":1,\"temp\":" + String(temp) +
                   ",\"swing\":" + String(configdata.acswing) +
                   ",\"timer\":" + String(configdata.actimer) + "}";
-    request->send(200, "application/json", resp);
-  });
+    request->send(200, "application/json", resp); });
 
-  server.on("/ac/off", [](AsyncWebServerRequest *request) {
+  server.on("/ac/off", [](AsyncWebServerRequest *request)
+            {
     sendMideaACCommand(false, configdata.actemp, configdata.acmode,
                        configdata.acfan);
-    request->send(200, "application/json", "{\"status\":\"ok\",\"power\":0}");
-  });
-  server.on("/offair", [](AsyncWebServerRequest *request) {
+    request->send(200, "application/json", "{\"status\":\"ok\",\"power\":0}"); });
+  server.on("/offair", [](AsyncWebServerRequest *request)
+            {
     sendMideaACCommand(false, configdata.actemp, configdata.acmode,
                        configdata.acfan);
-    request->send(200, "application/json", "{\"status\":\"ok\",\"power\":0}");
-  });
+    request->send(200, "application/json", "{\"status\":\"ok\",\"power\":0}"); });
   server.begin(); // เปิด TCP Server
   Serial.println("Server started");
-  if (oledok) {
+  if (oledok)
+  {
     displayslot.description = "Http started";
   }
 }
 
-void Apmoderun() {
+void Apmoderun()
+{
 
   ApMode ap("/config.cfg");
   ap.setapmodetime(cfg.getIntConfig("apmodetimeout", 3));
@@ -2155,22 +2423,26 @@ void Apmoderun() {
 }
 int disconnecttimeout = 0;
 
-static String trimConfig(const String &s) {
+static String trimConfig(const String &s)
+{
   String t = s;
   t.trim();
   return t;
 }
 
-static void resetWifiMulti() {
+static void resetWifiMulti()
+{
   wifiMulti->cleanAPlist();
   wifiMulti->~ESP8266WiFiMulti();
   new (&wifiMultiObj) ESP8266WiFiMulti();
   wifiMulti = &wifiMultiObj;
 }
 
-static void loadWifiMultiFromConfig() {
+static void loadWifiMultiFromConfig()
+{
   resetWifiMulti();
-  for (int i = 0; i < MAX_WIFI_NETWORKS; i++) {
+  for (int i = 0; i < MAX_WIFI_NETWORKS; i++)
+  {
     String ssidKey = (i == 0) ? String("ssid") : String("ssid") + String(i + 1);
     String passKey =
         (i == 0) ? String("password") : String("password") + String(i + 1);
@@ -2187,7 +2459,8 @@ static void loadWifiMultiFromConfig() {
 }
 
 static bool connectOneWifi(const String &ssid, const String &pass,
-                           int timeoutSec) {
+                           int timeoutSec)
+{
   if (ssid.length() == 0)
     return false;
   Serial.printf("WiFi try: %s\n", ssid.c_str());
@@ -2196,13 +2469,15 @@ static bool connectOneWifi(const String &ssid, const String &pass,
   WiFi.begin(ssid.c_str(), pass.c_str());
   int n = 0;
   const int maxTry = timeoutSec * 2;
-  while (WiFi.status() != WL_CONNECTED && n < maxTry) {
+  while (WiFi.status() != WL_CONNECTED && n < maxTry)
+  {
     delay(500);
     n++;
     yield();
   }
   if (WiFi.status() == WL_CONNECTED &&
-      WiFi.localIP() != IPAddress(0, 0, 0, 0)) {
+      WiFi.localIP() != IPAddress(0, 0, 0, 0))
+  {
     Serial.print(F("Connected IP: "));
     Serial.println(WiFi.localIP());
     return true;
@@ -2210,7 +2485,8 @@ static bool connectOneWifi(const String &ssid, const String &pass,
   return false;
 }
 
-static bool connectAllConfiguredWifi() {
+static bool connectAllConfiguredWifi()
+{
   WiFi.mode(WIFI_STA);
   WiFi.persistent(false);
   WiFi.setSleepMode(WIFI_NONE_SLEEP);
@@ -2220,14 +2496,16 @@ static bool connectAllConfiguredWifi() {
   loadWifiMultiFromConfig();
 
   if (wifiMulti->run(20000) == WL_CONNECTED &&
-      WiFi.localIP() != IPAddress(0, 0, 0, 0)) {
+      WiFi.localIP() != IPAddress(0, 0, 0, 0))
+  {
     Serial.print(F("WiFiMulti connected: "));
     Serial.println(WiFi.SSID());
     return true;
   }
 
   Serial.println(F("WiFiMulti failed, try each SSID in order"));
-  for (int i = 0; i < MAX_WIFI_NETWORKS; i++) {
+  for (int i = 0; i < MAX_WIFI_NETWORKS; i++)
+  {
     String ssidKey = (i == 0) ? String("ssid") : String("ssid") + String(i + 1);
     String passKey =
         (i == 0) ? String("password") : String("password") + String(i + 1);
@@ -2242,10 +2520,12 @@ static bool connectAllConfiguredWifi() {
   return false;
 }
 
-bool reconnectWifiNow() {
+bool reconnectWifiNow()
+{
   memlogTask("reconn");
   Serial.println(F("reconnectWifiNow"));
-  if (connectAllConfiguredWifi()) {
+  if (connectAllConfiguredWifi())
+  {
     isDisconnect = false;
     wifitimeout = 0;
     memlogAdd(MEMLOG_CHECKIN, 0, "WiFi reconnected");
@@ -2256,7 +2536,8 @@ bool reconnectWifiNow() {
   return false;
 }
 
-static String connectionPingTarget() {
+static String connectionPingTarget()
+{
   if (configdata.pinghost.length() > 0)
     return configdata.pinghost;
   IPAddress gw = WiFi.gatewayIP();
@@ -2265,7 +2546,8 @@ static String connectionPingTarget() {
   return String("192.168.88.1");
 }
 
-static void handlePingRequest(AsyncWebServerRequest *request) {
+static void handlePingRequest(AsyncWebServerRequest *request)
+{
   String target = connectionPingTarget();
   if (request->hasParam("host"))
     target = request->getParam("host")->value();
@@ -2284,11 +2566,13 @@ static void handlePingRequest(AsyncWebServerRequest *request) {
   request->send(200, "application/json", buf);
 }
 
-void connect() {
+void connect()
+{
 
   Serial.println();
   Serial.println("-----------------------------------------------");
-  if (oledok) {
+  if (oledok)
+  {
     displayslot.description = "Connect WiFi";
     displayslot.description1 = cfg.getConfig("ssid");
     dd();
@@ -2296,28 +2580,35 @@ void connect() {
   Serial.print("connect.");
   int ft = 0;
   bool connected = false;
-  while (!connected && ft <= configdata.maxconnecttimeout) {
-    if (oledok) {
+  while (!connected && ft <= configdata.maxconnecttimeout)
+  {
+    if (oledok)
+    {
       displayslot.foot = "connect";
       displayslot.foot2 = (ft & 1) ? "/" : "\\";
       dd();
     }
     connected = connectAllConfiguredWifi();
-    if (!connected) {
+    if (!connected)
+    {
       ft++;
       delay(1000);
       Serial.print(".");
     }
   }
 
-  if (!connected) {
+  if (!connected)
+  {
     Serial.println("Connect main wifi timeout");
     apmode = 1;
   }
 
-  if (apmode) {
+  if (apmode)
+  {
     Apmoderun();
-  } else {
+  }
+  else
+  {
 
     WiFi.setSleepMode(WIFI_NONE_SLEEP);
     Serial.println(WiFi.localIP()); // แสดงหมายเลข IP ของ Server
@@ -2326,7 +2617,8 @@ void connect() {
     String ip = WiFi.localIP().toString();
     String mac = WiFi.macAddress();
     Serial.println(mac); // แสดงหมายเลข IP ของ Server
-    if (oledok) {
+    if (oledok)
+    {
       displayslot.description = ip;
       displayslot.foot = mac;
       dd();
@@ -2339,15 +2631,18 @@ void connect() {
 MoveAvg havg(16);
 MoveAvg tavg(16);
 
-void readSht() {
+void readSht()
+{
   if (hservice == NULL)
     return;
-  if (!hservice->isReady() && !hservice->init()) {
+  if (!hservice->isReady() && !hservice->init())
+  {
     memlogAdd(MEMLOG_SHT, -1, "SHT init fail");
     return;
   }
   hservice->read();
-  if (!hservice->readstatus()) {
+  if (!hservice->readstatus())
+  {
     memlogAdd(MEMLOG_SHT, -1, "SHT read fail");
     return;
   }
@@ -2362,15 +2657,19 @@ void readSht() {
   snprintf(logmsg, sizeof(logmsg), "T=%d H=%d", (int)pfTemp, (int)pfHum);
   memlogAdd(MEMLOG_SHT, (int)pfHum, logmsg);
 }
-void setSht() {
+void setSht()
+{
   if (hservice == NULL)
     hservice = new Htask();
 
-  if (hservice->init()) {
+  if (hservice->init())
+  {
     Serial.println(F("SHT init ok"));
     memlogAdd(MEMLOG_SHT, 0, "SHT init ok");
     readSht();
-  } else {
+  }
+  else
+  {
     Serial.println(F("SHT init failed"));
     memlogAdd(MEMLOG_SHT, -1, "SHT init fail");
   }
@@ -2383,32 +2682,41 @@ String gpsdatetime = "";
 String gpsloc = "";
 String gpsraw = "";
 
-void readGps() {
-  if (configdata.havegps) {
-    if (gps != NULL) {
+void readGps()
+{
+  if (configdata.havegps)
+  {
+    if (gps != NULL)
+    {
       gps->read();
       static unsigned long lastGpsLog = 0;
-      if (millis() - lastGpsLog >= 10000) {
+      if (millis() - lastGpsLog >= 10000)
+      {
         memlogTask("gpsRd");
         lastGpsLog = millis();
       }
     }
   }
 }
-void displayGpsData() {
-  if (gpsdisplaytime > 10 && configdata.havegps) {
+void displayGpsData()
+{
+  if (gpsdisplaytime > 10 && configdata.havegps)
+  {
     memlogTask("gps");
     Serial.print("GPS:");
     gpsdisplaytime = 0;
-    if (gps != NULL) {
+    if (gps != NULL)
+    {
       Serial.println(gps->getData());
       Serial.println(gps->timeEpoch());
     }
   }
 }
-void settime() {
+void settime()
+{
 
-  if (timeClient.update()) {
+  if (timeClient.update())
+  {
     Serial.println("Update time");
     message = "Update Time";
     long t = timeClient.getEpochTime();
@@ -2428,13 +2736,16 @@ void settime() {
   }
 }
 
-void setRTC() {
+void setRTC()
+{
   //     if (cfg.getIntConfig("havertc"))
   //         rtcObject.Begin(); // Starts I2C
 }
 
-void setupoled() {
-  if (display.init()) {
+void setupoled()
+{
+  if (display.init())
+  {
     oledok = 1;
     displayslot.head = "Sirifarm";
     displayslot.description = "start up";
@@ -2444,7 +2755,9 @@ void setupoled() {
     display.flipScreenVertically();
     dd();
     delay(1000);
-  } else {
+  }
+  else
+  {
     Serial.println("Display not ok");
     oledok = 0;
   }
@@ -2453,7 +2766,8 @@ void setupoled() {
 /**
  * ใช้สำหรับ run เมื่อ สร้าง file ครั้งแรก
  * */
-void initConfig() {
+void initConfig()
+{
   cfg.openFile();
   cfg.load();
   Serial.printf("\n***** Init config **** \n");
@@ -2487,13 +2801,17 @@ void initConfig() {
   cfg.addConfig("haveoled", 0);
   cfg.addConfig("havewaterlimit", 0);
 }
-void setupwater() {
+void setupwater()
+{
   String p = cfg.getConfig("flowinterrrupport", "D6");
   int pt = getPort(p);
   pinMode(pt, INPUT);
-  if (configdata.havewaterlimit) {
+  if (configdata.havewaterlimit)
+  {
     attachInterrupt(pt, waterlimitinterrup, RISING);
-  } else {
+  }
+  else
+  {
     attachInterrupt(pt, flow, RISING); // Setup Interrupt
   }
   pinMode(waterlimitport, OUTPUT);
@@ -2502,12 +2820,14 @@ void setupwater() {
   digitalWrite(REALYPORT, 0);
   Serial.println("Setup Interrup  for water ...");
 }
-void setupntp() {
+void setupntp()
+{
   timeClient.begin();
   timeClient.setTimeOffset(25200); // Thailand +7 = 25200
 }
 
-void setStanaloneWifi() {
+void setStanaloneWifi()
+{
   String espname = cfg.getConfig("stanalonename", "ESP-");
   String pass = cfg.getConfig("stanalonepassword", "1234567890");
   const byte DNS_PORT = 53;
@@ -2524,7 +2844,8 @@ void setStanaloneWifi() {
 
 void runstanalone() { setStanaloneWifi(); }
 
-void displaySht() {
+void displaySht()
+{
   char buf[16];
   int h10 = (int)(pfHum * 10 + 0.5f);
   int t10 = (int)(pfTemp * 10 + 0.5f);
@@ -2533,18 +2854,23 @@ void displaySht() {
   snprintf(buf, sizeof(buf), "T:%d.%d", t10 / 10, t10 % 10);
   displayslot.description = String(buf);
 }
-void checkintask() {
+void checkintask()
+{
 
-  if (checkintime > configdata.checkintime) {
+  if (checkintime > configdata.checkintime)
+  {
     memlogTask("checkin");
     checkintime = 0;
     checkin();
   }
 }
-void displaytmptask() {
-  if (displaytmp > 30 && configdata.haveds) {
+void displaytmptask()
+{
+  if (displaytmp > 30 && configdata.haveds)
+  {
     memlogTask("dispTmp", (int)tmpvalue);
-    if (oledok) {
+    if (oledok)
+    {
       displayslot.description = "Tmp now";
       displayslot.description1 = String(tmpvalue);
       displayslot.foot2 = " tmp:" + String(tmpvalue);
@@ -2555,11 +2881,14 @@ void displaytmptask() {
     displaytmp = 0;
   }
 }
-void apmodetask() {
+void apmodetask()
+{
   if (configdata.havetorestart && apmodetime > configdata.apmodetimeout &&
-      fordisplay <= 0) {
+      fordisplay <= 0)
+  {
     memlogTask("apRestart");
-    if (oledok) {
+    if (oledok)
+    {
       display.clear();
       display.println("Restart");
       display.drawLogBuffer(0, 0);
@@ -2570,10 +2899,12 @@ void apmodetask() {
   }
   apmodetime = 0;
 }
-void checkconnectiontask() {
+void checkconnectiontask()
+{
   static int connHealthFails = 0;
 
-  if (checkconnectiontime > configdata.checkconnectiontime) {
+  if (checkconnectiontime > configdata.checkconnectiontime)
+  {
     memlogTask("conn", WiFi.status());
     Serial.println("Check connection");
     checkconnectiontime = 0;
@@ -2581,10 +2912,13 @@ void checkconnectiontask() {
     const String target = connectionPingTarget();
     Serial.printf("Ping target: %s\n", target.c_str());
     const bool ok = checkAndReconnectToIP(target, 8000);
-    if (ok) {
+    if (ok)
+    {
       connHealthFails = 0;
       isDisconnect = false;
-    } else {
+    }
+    else
+    {
       connHealthFails++;
       isDisconnect = true;
       char msg[32];
@@ -2595,16 +2929,20 @@ void checkconnectiontask() {
     }
   }
 }
-void otatask() {
-  if (otatime > configdata.otatime) {
+void otatask()
+{
+  if (otatime > configdata.otatime)
+  {
     memlogTask("ota");
     otatime = 0;
     ota();
     settime();
   }
 }
-void dhttask() {
-  if (readdhttime > configdata.readdhttime && configdata.havedht) {
+void dhttask()
+{
+  if (readdhttime > configdata.readdhttime && configdata.havedht)
+  {
     memlogTask("dht");
     Serial.println("Read DHT");
     readdhttime = 0;
@@ -2612,20 +2950,25 @@ void dhttask() {
     readDHT();
   }
 }
-void dsreadtask() {
-  if (readdstime > configdata.readdstime && configdata.haveds) {
+void dsreadtask()
+{
+  if (readdstime > configdata.readdstime && configdata.haveds)
+  {
     memlogTask("ds18");
     readdstime = 0;
     readTmp();
   }
 }
-void shtreadtask() {
-  if (configdata.havesht && readshtcount > configdata.readshttime) {
+void shtreadtask()
+{
+  if (configdata.havesht && readshtcount > configdata.readshttime)
+  {
     memlogTask("sht");
     readshtcount = 0;
     readSht();
 
-    if (displayshtcount > 20) {
+    if (displayshtcount > 20)
+    {
       displayshtcount = 0;
       memlogTask("shtDisp");
       displaySht();
@@ -2633,54 +2976,67 @@ void shtreadtask() {
   }
 }
 void porttask() { portcheck(); }
-void ntptask() {
-  if (ntptime > configdata.ntpupdatetime) {
+void ntptask()
+{
+  if (ntptime > configdata.ntpupdatetime)
+  {
     memlogTask("ntp");
     updateNTP();
     ntptime = 0;
     Serial.print("Update time:");
     Serial.println(timeClient.getFormattedTime());
-    if (oledok) {
+    if (oledok)
+    {
       displayslot.description = "update time";
       displayslot.description1 = "ok";
       dd();
     }
   }
 }
-void rtctask() {
+void rtctask()
+{
   if (configdata.havertc && rtctime > configdata.rtctimeupdate &&
-      fordisplay <= 0) {
+      fordisplay <= 0)
+  {
     memlogTask("rtc");
     readRTC();
     rtctime = 0;
   }
 }
-void pmtask() {
-  if (configdata.havepmsensor && fordisplay <= 0) {
+void pmtask()
+{
+  if (configdata.havepmsensor && fordisplay <= 0)
+  {
     memlogTask("pmTsk");
     readPm();
   }
 }
-void distancetask() {
+void distancetask()
+{
   if (configdata.havesonic && readdistance > configdata.readdistancetime &&
-      fordisplay <= 0) {
+      fordisplay <= 0)
+  {
     readdistance = 0;
     Serial.println("Update Distance");
     distance = ma();
     memlogTask("sonic", distance);
-    if (oledok) {
+    if (oledok)
+    {
       displayslot.description = "Distance";
       displayslot.description1 = String(distance);
       dd();
     }
   }
 }
-void countertask() {
-  if (kt.getSec() >= 1 && displaycounter > 0 && fordisplay <= 0) {
+void countertask()
+{
+  if (kt.getSec() >= 1 && displaycounter > 0 && fordisplay <= 0)
+  {
     memlogTask("timer", kt.getSec());
     Serial.print("Count:");
     Serial.println(kt.getSec());
-    if (oledok) {
+    if (oledok)
+    {
       displayslot.description = kt.getMessage();
       displayslot.description1 = String(kt.getSec());
       dd();
@@ -2688,28 +3044,36 @@ void countertask() {
 
     displaycounter = 0;
   }
-  if (kt.getSec() == 1) {
+  if (kt.getSec() == 1)
+  {
     memlogTask("tmrEnd");
-    if (oledok) {
+    if (oledok)
+    {
       displayslot.head = "SiriFarm";
     }
   }
 }
-void makestatustask() {
-  if (makestatuscount > 15000 && fordisplay <= 0) {
+void makestatustask()
+{
+  if (makestatuscount > 15000 && fordisplay <= 0)
+  {
     makestatuscount = 0;
   }
 }
-void a0task() {
-  if (configdata.havea0 && reada0time > configdata.reada0time) {
+void a0task()
+{
+  if (configdata.havea0 && reada0time > configdata.reada0time)
+  {
     memlogTask("a0");
     reada0time = 0;
     Serial.println("Update A0");
     reada0();
   }
-  if (configdata.havea0 && checkintime % 30 == 0) {
+  if (configdata.havea0 && checkintime % 30 == 0)
+  {
     memlogTask("a0Dsp", (int)a0value);
-    if (oledok) {
+    if (oledok)
+    {
       displayslot.description = "A0";
       displayslot.description1 = String(a0value) + "PSI";
       displayslot.foot2 = String(a0value) + "PSI";
@@ -2717,68 +3081,87 @@ void a0task() {
     }
   }
 }
-void watertask() {
-  if (configdata.havewater && flow_frequency > 0) {
+void watertask()
+{
+  if (configdata.havewater && flow_frequency > 0)
+  {
     static int lastFlow = -1;
-    if (flow_frequency != lastFlow) {
+    if (flow_frequency != lastFlow)
+    {
       memlogTask("water", flow_frequency);
       lastFlow = flow_frequency;
     }
   }
 }
-void loadtask() {
+void loadtask()
+{
   load = millis() - s;
   loadcount++;
   loadtotal += load;
   loadav = loadtotal / loadcount;
 }
-void oledtask() {
-  if (oledok) {
+void oledtask()
+{
+  if (oledok)
+  {
     static unsigned long lastOledLog = 0;
-    if (millis() - lastOledLog >= 30000) {
+    if (millis() - lastOledLog >= 30000)
+    {
       memlogTask("oled");
       lastOledLog = millis();
     }
-    if (!ledstatus) {
+    if (!ledstatus)
+    {
       displayslot.foot = ".";
-    } else {
+    }
+    else
+    {
       displayslot.foot = " ";
     }
     dd();
   }
 }
 // สำหรับตรวจสอบว่ามีการใช้น้ำเกินกำหนดเปล่า
-void waterlimittask() {
-  if (configdata.havewaterlimit) {
+void waterlimittask()
+{
+  if (configdata.havewaterlimit)
+  {
     static unsigned long lastWLmtLog = 0;
-    if (millis() - lastWLmtLog >= 60000) {
+    if (millis() - lastWLmtLog >= 60000)
+    {
       memlogTask("wLmt", wateruse);
       lastWLmtLog = millis();
     }
-    if (wateruse >= configdata.waterlimitvalue) {
+    if (wateruse >= configdata.waterlimitvalue)
+    {
       memlogTask("wLimit", wateruse);
       waterlimitime = configdata.waterlimittime; // ให้ทำการตัดปั๊มออกจากระบบ
       wateruse = 0;                              // หยุดรอไม่ใช้งานละ
       currentwateroverlimit++;                   // เพิ่มจำนวนการใช้น้ำเกินเข้าระบบ
     }
 
-    if (waterlimitime > 0) {
+    if (waterlimitime > 0)
+    {
       digitalWrite(waterlimitport,
                    1); // เปิดระบบตัดน้ำแล้วระบบจะทำการลดค่า limit ไปเรื่อยๆ
-    } else {
+    }
+    else
+    {
       digitalWrite(waterlimitport, 0); // ปิดถ้าค่า หยุดรอหมด
     }
 
     // ถ้ามีการใช้น้ำเกินกำหนดหรือว่าท่อแตกหรืออะไรซํกอย่างระบบจะตัดหรือยก relay
     static bool overLimitTripped = false;
     if (currentwateroverlimit >= configdata.wateroverlimitvalue &&
-        !overLimitTripped) {
+        !overLimitTripped)
+    {
       overLimitTripped = true;
       memlogTask("wOver", currentwateroverlimit);
       waterlimitime = configdata.waterlimittime;
       digitalWrite(REALYPORT, 1); // สั่งระบบยก relay
     }
-    if (idlewaterlimit >= configdata.wateridletime && waterlimitime <= 0) {
+    if (idlewaterlimit >= configdata.wateridletime && waterlimitime <= 0)
+    {
       if (wateruse > 0 || currentwateroverlimit > 0)
         memlogTask("wIdle");
       wateruse = 0;              // ไม่มีการใช้น้ำแล้ว
@@ -2788,42 +3171,61 @@ void waterlimittask() {
   }
 }
 unsigned long getUptime() { return millis() / 1000; }
-void havekey() {
-  if (Serial.available()) {
+void havekey()
+{
+  if (Serial.available())
+  {
     char k = Serial.read();
     memlogTask("key", k);
     Serial.printf("Key is %c\n", k);
-    if (k == 'w') {
+    if (k == 'w')
+    {
       scanwifi();
-    } else if (k == 'h') {
+    }
+    else if (k == 'h')
+    {
       int re = talktoServer(WiFi.localIP().toString(), name, uptime, &cfg);
 
       Serial.printf("Result hello to %s  = %d \n",
                     cfg.getConfig("talkurl").c_str(), re);
-    } else if (k == 'f') {
+    }
+    else if (k == 'f')
+    {
       bool ok = reconnectWifiNow();
       Serial.printf("REconnect %s\n", ok ? WiFi.SSID().c_str() : "fail");
-    } else if (k == 'p') {
+    }
+    else if (k == 'p')
+    {
       const String target = connectionPingTarget();
       const bool ok = pingTarget(target, 8000);
       Serial.printf("Ping %s = %s (gw %s ip %s)\n", target.c_str(),
                     ok ? "OK" : "FAIL", WiFi.gatewayIP().toString().c_str(),
                     WiFi.localIP().toString().c_str());
-    } else if (k == 'c') {
+    }
+    else if (k == 'c')
+    {
       checkin();
-    } else if (k == 'o') {
+    }
+    else if (k == 'o')
+    {
       ota();
-    } else if (k == 't' || k == 'T') {
+    }
+    else if (k == 't' || k == 'T')
+    {
       Serial.println("Update time from ip ");
       updateTime();
-    } else if (k == 'w' || k == 'a') {
+    }
+    else if (k == 'w' || k == 'a')
+    {
       Serial.println("Find wet and air value ");
       findwetair();
     }
   }
 }
-void readpzem() {
-  if (configdata.havepzem && readpzemtime >= configdata.readpzemtime) {
+void readpzem()
+{
+  if (configdata.havepzem && readpzemtime >= configdata.readpzemtime)
+  {
     v = pzem.voltage();
     i = pzem.current();
     p = pzem.power();
@@ -2837,15 +3239,18 @@ void readpzem() {
     memlogTask("pzem", (int)v);
   }
 }
-String filllist(const String &var) {
+String filllist(const String &var)
+{
   // Serial.println(var);
   char buf[2024];
   String tr = "";
-  if (var == "list") {
+  if (var == "list")
+  {
     Serial.println("Fill list");
     Espjob *index = js->getfirst();
     // tr += "<tr><td>" + String(js->getsize()) + "</td></tr>";
-    while (index != NULL) {
+    while (index != NULL)
+    {
       Serial.println(index->id);
       sprintf(
           buf,
@@ -2860,7 +3265,8 @@ String filllist(const String &var) {
       index = index->n;
     }
   }
-  if (var == "CONFIG") {
+  if (var == "CONFIG")
+  {
     return String("<tr><td colspan=\"11\"><a href=\"/setconfigwww\">Open "
                   "config page</a></td></tr>");
   }
@@ -2872,21 +3278,24 @@ String filllist(const String &var) {
  *
  * @return unsigned long
  */
-unsigned long getEP() {
+unsigned long getEP()
+{
   return timeSinceEpoch + ((millis() - updatetime) / 1000);
 }
-int getDay() {
+int getDay()
+{
   return (((getEP() / 86400L) + 4) % 7); // 0 is Sunday
 }
 int getHours() { return ((getEP() % 86400L) / 3600); }
 int getMinutes() { return ((getEP() % 3600) / 60); }
 int getSeconds() { return (getEP() % 60); }
-void setstanalonehttp() {
+void setstanalonehttp()
+{
 
-  server.on("/logs", HTTP_GET, [](AsyncWebServerRequest *request) {
-    request->send_P(200, "text/html", logs_html);
-  });
-  server.on("/logs.json", HTTP_GET, [](AsyncWebServerRequest *request) {
+  server.on("/logs", HTTP_GET, [](AsyncWebServerRequest *request)
+            { request->send_P(200, "text/html", logs_html); });
+  server.on("/logs.json", HTTP_GET, [](AsyncWebServerRequest *request)
+            {
     char *buf = memlogJsonBuffer();
     const size_t cap = memlogJsonBufferSize();
     if (memlogWriteJson(buf, cap, version.c_str()) == 0) {
@@ -2895,65 +3304,63 @@ void setstanalonehttp() {
           "{\"logs\":[],\"count\":0,\"max\":0,\"heap\":0,\"error\":\"json\"}");
       return;
     }
-    request->send(200, "application/json", buf);
-  });
-  server.on("/logs/clear", HTTP_GET, [](AsyncWebServerRequest *request) {
+    request->send(200, "application/json", buf); });
+  server.on("/logs/clear", HTTP_GET, [](AsyncWebServerRequest *request)
+            {
     memlogClear();
-    request->send(200, "application/json", "{\"ok\":1}");
-  });
+    request->send(200, "application/json", "{\"ok\":1}"); });
 
-  server.on("/setconfigwww", HTTP_GET, [](AsyncWebServerRequest *request) {
-    request->send_P(200, "text/html", configfile_html);
-  });
-  server.on("/setwwwconfig", HTTP_GET, [](AsyncWebServerRequest *request) {
-    request->send_P(200, "text/html", configfile_html);
-  });
-  server.on("/ota", HTTP_GET, [](AsyncWebServerRequest *request) {
+  server.on("/setconfigwww", HTTP_GET, [](AsyncWebServerRequest *request)
+            { request->send_P(200, "text/html", configfile_html); });
+  server.on("/setwwwconfig", HTTP_GET, [](AsyncWebServerRequest *request)
+            { request->send_P(200, "text/html", configfile_html); });
+  server.on("/ota", HTTP_GET, [](AsyncWebServerRequest *request)
+            {
     request->send(200, "application/json", "{\"status\":\"ok\",\"message\":\"OTA update triggered\"}");
-    ota();
-  });
-  server.on("/update", HTTP_GET, [](AsyncWebServerRequest *request) {
+    ota(); });
+  server.on("/update", HTTP_GET, [](AsyncWebServerRequest *request)
+            {
     request->send(200, "application/json", "{\"status\":\"ok\",\"message\":\"OTA update triggered\"}");
-    ota();
-  });
-  server.on("/configdesc.json", HTTP_GET, [](AsyncWebServerRequest *request) {
-    sendConfigDescJson(request);
-  });
+    ota(); });
+  server.on("/configdesc.json", HTTP_GET, [](AsyncWebServerRequest *request)
+            { sendConfigDescJson(request); });
   //-------------------------------------------------------------------------------------------------------------------------
-  server.on("/resetconfig", HTTP_GET, [](AsyncWebServerRequest *request) {
+  server.on("/resetconfig", HTTP_GET, [](AsyncWebServerRequest *request)
+            {
     cfg.resettodefault();
     loadconfigtoram();
     request->send(200, "application/json",
                   "{\"setconfig\":\"ok\",\"value\":\"ok\"}");
-    ESP.restart();
-  });
-  server.on("/setconfig", HTTP_GET, [](AsyncWebServerRequest *request) {
+    ESP.restart(); });
+  server.on("/setconfig", HTTP_GET, [](AsyncWebServerRequest *request)
+            {
     String v = request->arg("configname");
     String value = request->arg("value");
     cfg.addConfig(v, value);
     loadconfigtoram();
     request->send(200, "application/json",
-                  "{\"setconfig\":\"" + v + "\",\"value\":\"" + value + "\"}");
-  });
+                  "{\"setconfig\":\"" + v + "\",\"value\":\"" + value + "\"}"); });
 
-  server.on("/removeconfig", HTTP_GET, [](AsyncWebServerRequest *request) {
+  server.on("/removeconfig", HTTP_GET, [](AsyncWebServerRequest *request)
+            {
     String v = request->arg("configname");
     cfg.remove(v);
     loadconfigtoram();
-    request->send(200, "application/json", "{\"remove\":\"" + v + "\"}");
-  });
+    request->send(200, "application/json", "{\"remove\":\"" + v + "\"}"); });
   //-------------------------------------------------------------------------------------------------------------------------
   server.on("/config", HTTP_GET,
-            [](AsyncWebServerRequest *request) { sendConfigJson(request); });
+            [](AsyncWebServerRequest *request)
+            { sendConfigJson(request); });
 
-  server.on("/deletejob", HTTP_GET, [](AsyncWebServerRequest *request) {
+  server.on("/deletejob", HTTP_GET, [](AsyncWebServerRequest *request)
+            {
     int id = request->getParam("id")->value().toInt();
     Espjob *p = js->findById(id);
     js->deletejob(p);
     js->savetofile("/job.job");
-    request->send(200, "text/html", js->toString());
-  });
-  server.on("/time", HTTP_GET, [](AsyncWebServerRequest *request) {
+    request->send(200, "text/html", js->toString()); });
+  server.on("/time", HTTP_GET, [](AsyncWebServerRequest *request)
+            {
     unsigned long t = getEP();
     //  unsigned long t1 = timeSinceEpoch;
     //  String b = "<i>"+bb+"</i> <b> "+String(t)+" </b> | GPS datetime:
@@ -2963,9 +3370,9 @@ void setstanalonehttp() {
     String j = "{\"datetime\":\"" + gpsdatetime + "+\",\"timestamp\":" + t +
                ",\"uptime\":" + getUptime() + ",\"t\":" + hservice->gett() +
                ",\"h\":" + hservice->geth() + ",\"heap\":" + heap + "}";
-    request->send(200, "application/json", j);
-  });
-  server.on("/savejob", HTTP_GET, [](AsyncWebServerRequest *request) {
+    request->send(200, "application/json", j); });
+  server.on("/savejob", HTTP_GET, [](AsyncWebServerRequest *request)
+            {
     String port = request->getParam("port")->value();
 
     int intport = getPort(port);
@@ -2988,22 +3395,23 @@ void setstanalonehttp() {
     js->savetofile("/job.job");
     // sprintf(buf,"size:%d Port:%s runttime: %s waittime: %s OUT:%s",
     // js->getsize() ,port,runtime,waittime,out);
-    request->send(200, "text/html", "ok");
-  });
-  server.on("/addjob", HTTP_GET, [](AsyncWebServerRequest *request) {
-    request->send_P(200, "text/html", addjob_html, filllist);
-  });
+    request->send(200, "text/html", "ok"); });
+  server.on("/addjob", HTTP_GET, [](AsyncWebServerRequest *request)
+            { request->send_P(200, "text/html", addjob_html, filllist); });
 
-  server.on("/jobs", HTTP_GET, [](AsyncWebServerRequest *request) {
-    request->send(200, "text/html", js->toString());
-  });
-  server.onNotFound([](AsyncWebServerRequest *request) {
-    request->send_P(200, "text/html", indexstanalone_html);
-  });
+  server.on("/jobs", HTTP_GET, [](AsyncWebServerRequest *request)
+            { request->send(200, "text/html", js->toString()); });
+  server.onNotFound([](AsyncWebServerRequest *request)
+                    { request->send_P(200, "text/html", indexstanalone_html); });
   server.begin();
 }
 
-void setup() {
+void setupIO()
+{
+}
+
+void setup()
+{
 
   Serial.begin(9600);
   flipper.attach(1, inden);
@@ -3017,21 +3425,26 @@ void setup() {
                           //   pinMode(D3, OUTPUT);
                           //  digitalWrite(D3,0);
   cfg.setbuffer(configdata.jsonbuffer);
-  if (!cfg.openFile()) {
+  if (!cfg.openFile())
+  {
     Serial.println("Init file");
     initConfig();
   }
   loadconfigtoram();
-  if (configdata.havesht || configdata.haveoled) {
+
+  if (configdata.havesht || configdata.haveoled)
+  {
     Wire.begin(D2, D1);
     Wire.setClock(100000);
   }
   setport();
-  if (cfg.getIntConfig("haveoled")) {
+  if (cfg.getIntConfig("haveoled"))
+  {
     setupoled();
   }
 
-  if (configdata.havewater) {
+  if (configdata.havewater)
+  {
     setupwater();
   }
   // if (configdata.havedht)
@@ -3040,13 +3453,15 @@ void setup() {
   //     readDHT();
   // }
 
-  if (configdata.havesht) {
+  if (configdata.havesht)
+  {
     setSht();
     hservice->setreadNext(configdata.readshttime > 0 ? configdata.readshttime
                                                      : 60);
   }
 
-  if (configdata.havefastport) {
+  if (configdata.havefastport)
+  {
 
     // pinMode(D3, OUTPUT);
     // digitalWrite(D3,0);
@@ -3054,32 +3469,40 @@ void setup() {
   }
 
   // ถ้ามีการต่อ Pm Sensor
-  if (configdata.havepmsensor) {
+  if (configdata.havepmsensor)
+  {
     Serial.println("######## Have Pm sensor check ##########");
 
     while (!Serial)
       ;
     mySerial.begin(9600);
   }
-  if (configdata.havepzem) {
+  if (configdata.havepzem)
+  {
     Serial.println("Setup Pzem");
-  } else {
+  }
+  else
+  {
     Serial.begin(9600);
   }
 
-  if (!configdata.stanalone) {
+  if (!configdata.stanalone)
+  {
     connect();
     setupntp();
     setHttp();
     settime();
     ota();
     checkin();
-  } else {
+  }
+  else
+  {
     ss.begin(GPSBaud);
     gpsservice->start();
     gpsservice->settimezone(7);
     timeservice->setGps(gpsservice);
-    if (configdata.havesht) {
+    if (configdata.havesht)
+    {
       hservice->setreadNext(15);
       taskservice->setHtask(hservice);
     }
@@ -3088,29 +3511,41 @@ void setup() {
     js->setTimeService(timeservice);
     js->load(JOBFILE);
   }
-  if (configdata.havegps) {
+  if (configdata.havegps)
+  {
     if (gps == NULL)
       gps = new GPS();
 
     gps->start();
   }
-  if (configdata.havetm) {
+  if (configdata.havetm)
+  {
     pinMode(D6, OUTPUT);
     pinMode(D7, OUTPUT);
     tm1.setBrightness(0x05); // 0-7
     tm1.clear();
   }
   updateTime();
-  if (configdata.havesoisensor) {
+  if (configdata.havesoisensor)
+  {
     pinMode(configdata.soienablepin, OUTPUT);
     readSoivalue();
     nextreadsoi = millis() + configdata.nextreadsoi;
   }
+
+  if (configdata.havelight)
+  {
+
+    setuplight();
+  }
   // setWiFiEvent();
+  io.begin();
 }
-void runs() {
+void runs()
+{
   static unsigned long lastRunLog = 0;
-  if (millis() - lastRunLog >= 60000) {
+  if (millis() - lastRunLog >= 60000)
+  {
     memlogTask("runs");
     lastRunLog = millis();
   }
@@ -3118,16 +3553,47 @@ void runs() {
   Foundjob *timejobs = js->loadjobByt();
   js->printFound("Time jobs:", timejobs);
 
-  if (timejobs != NULL && configdata.havesht && hservice != NULL &&
-      hservice->isReady()) {
-    memlogTask("runJob", js->getsize());
-    Foundjob *alljob = js->loadjobByh(hservice->read(), timejobs);
-    js->printFound("All jobs:", alljob);
-    taskservice->run(alljob);
-    taskservice->updateExce();
-    js->freeFoundjobs(alljob);
-    js->freeFoundjobs(timejobs);
-  } else if (timejobs != NULL) {
+  if (timejobs != NULL)
+  {
+    if (configdata.havesht)
+    {
+      if (hservice != NULL && hservice->isReady())
+      {
+        float hval = hservice->read();
+        if (hservice->readstatus())
+        {
+          memlogTask("runJob", js->getsize());
+          Foundjob *alljob = js->loadjobByh(hval, timejobs);
+          js->printFound("All jobs:", alljob);
+          taskservice->run(alljob);
+          taskservice->updateExce();
+          js->freeFoundjobs(alljob);
+        }
+        else
+        {
+          Serial.println(F("Cannot read sensor or device target, job exit not run"));
+          memlogAdd(MEMLOG_ERROR, -1, "Sensor read fail - job exit");
+        }
+      }
+      else
+      {
+        Serial.println(F("Sensor not ready, job exit not run"));
+        memlogAdd(MEMLOG_ERROR, -1, "Sensor not ready - job exit");
+      }
+    }
+    else
+    {
+      if (hservice != NULL && (!hservice->isReady() || !hservice->readstatus()))
+      {
+        Serial.println(F("Cannot read sensor or device target, job exit not run"));
+        memlogAdd(MEMLOG_ERROR, -1, "Sensor read fail - job exit");
+      }
+      else
+      {
+        taskservice->run(timejobs);
+        taskservice->updateExce();
+      }
+    }
     js->freeFoundjobs(timejobs);
   }
 
@@ -3143,9 +3609,11 @@ volatile unsigned long timenextcheck1; // บอกว่าระบบจะ�
  * @brief ทำงานสำหรับ sensor จับการเคลือนไหวช่องแรก
  *
  */
-void ICACHE_RAM_ATTR insensor1() {
+void ICACHE_RAM_ATTR insensor1()
+{
 
-  if (!haveinsensor1) {
+  if (!haveinsensor1)
+  {
     Serial.println("Have some one in sesnor");
     haveinsensor1 = true; // เข้ากระบวนการรอ sensor
     timenextcheck1 =
@@ -3159,13 +3627,16 @@ void ICACHE_RAM_ATTR insensor1() {
  * เช่นกำหนด D6 == 1 สองวิ  ถ้า D6 เป็น วิเดียวก็จะไม่แสดงไปที่ portstatus0 ใน make
  *
  */
-void fastcheckport() {
+void fastcheckport()
+{
 
   // เอาไว้ตรวจสอบว่าเป็น
-  if (configdata.fastport0 != 0) {
+  if (configdata.fastport0 != 0)
+  {
 
     if (digitalRead(configdata.fastport0) == configdata.fastport0check &&
-        configdata.fastport0nextcheck == 0) {
+        configdata.fastport0nextcheck == 0)
+    {
       // ถ้าเป็นไปตามที่กำหนดให้รอตามเวลา
       // delay(fastport0time * 1000);
       unsigned long now = millis();
@@ -3182,9 +3653,10 @@ void fastcheckport() {
         configdata.fastport0nextcheck <= millis() &&
         digitalRead(configdata.fastport0) ==
             configdata
-                .fastport0check) { // ถ้าเวลาที่กำหนด น้อยกว่าหรือเท่ากับเวลาตรวจสอบจริง
-                                   // ละ อ่านค่ายังได้เท่าเดิมหรือมีข้อมูลเข้ามาใช้เปลียน
-                                   // status เป็น 1
+                .fastport0check)
+    { // ถ้าเวลาที่กำหนด น้อยกว่าหรือเท่ากับเวลาตรวจสอบจริง
+      // ละ อ่านค่ายังได้เท่าเดิมหรือมีข้อมูลเข้ามาใช้เปลียน
+      // status เป็น 1
 
       configdata.fastport0status = 1;
       memlogTask("fp0", 1);
@@ -3201,14 +3673,16 @@ void fastcheckport() {
     }
 
     if (configdata.fastport0nextcheck > 0 &&
-        digitalRead(configdata.fastport0) != configdata.fastport0check) {
+        digitalRead(configdata.fastport0) != configdata.fastport0check)
+    {
 
       configdata.fastport0nextcheck = 0;
       Serial.println("not in rang " + String(configdata.fastport0time));
     }
 
     if (configdata.fastport0statusendtime > 0 &&
-        configdata.fastport0statusendtime <= millis()) {
+        configdata.fastport0statusendtime <= millis())
+    {
       // digitalWrite(D3, 0);
       Serial.println("End fast status job");
       configdata.fastport0status = 0; // เปลียน status
@@ -3216,10 +3690,12 @@ void fastcheckport() {
     }
   }
 
-  if (configdata.fastport1 != 0) {
+  if (configdata.fastport1 != 0)
+  {
 
     if (digitalRead(configdata.fastport1) == configdata.fastport1check &&
-        configdata.fastport1nextcheck == 0) {
+        configdata.fastport1nextcheck == 0)
+    {
       // ถ้าเป็นไปตามที่กำหนดให้รอตามเวลา
       // delay(fastport0time * 1000);
       configdata.fastport1nextcheck =
@@ -3232,9 +3708,10 @@ void fastcheckport() {
         configdata.fastport1nextcheck <= millis() &&
         digitalRead(p) ==
             configdata
-                .fastport1check) { // ถ้าเวลาที่กำหนด น้อยกว่าหรือเท่ากับเวลาตรวจสอบจริง
-                                   // ละ อ่านค่ายังได้เท่าเดิมหรือมีข้อมูลเข้ามาใช้เปลียน
-                                   // status เป็น 1
+                .fastport1check)
+    { // ถ้าเวลาที่กำหนด น้อยกว่าหรือเท่ากับเวลาตรวจสอบจริง
+      // ละ อ่านค่ายังได้เท่าเดิมหรือมีข้อมูลเข้ามาใช้เปลียน
+      // status เป็น 1
 
       configdata.fastport1status = true;
       memlogTask("fp1", 1);
@@ -3250,14 +3727,16 @@ void fastcheckport() {
     }
 
     if (configdata.fastport1nextcheck > 0 &&
-        digitalRead(configdata.fastport1) != configdata.fastport1check) {
+        digitalRead(configdata.fastport1) != configdata.fastport1check)
+    {
 
       configdata.fastport1nextcheck = 0;
       Serial.println("not in rang " + String(configdata.fastport1time));
     }
 
     if (configdata.fastport1statusendtime > 0 &&
-        configdata.fastport1statusendtime <= millis()) {
+        configdata.fastport1statusendtime <= millis())
+    {
       Serial.println("End fast status job");
       configdata.fastport1status = 0; // เปลียน status
       configdata.fastport1statusendtime = 0;
@@ -3265,7 +3744,8 @@ void fastcheckport() {
   }
 }
 
-String fulldate() {
+String fulldate()
+{
   time_t t = realtime();
   struct tm *timeinfo = localtime(&t);
 
@@ -3282,10 +3762,13 @@ String fulldate() {
   strftime(buffer, sizeof(buffer), "%A, %B %d, %Y %H:%M:%S", timeinfo);
   return String(buffer);
 }
-void havefp() {
-  if (configdata.havefastport) {
+void havefp()
+{
+  if (configdata.havefastport)
+  {
     static unsigned long lastFpLog = 0;
-    if (millis() - lastFpLog >= 30000) {
+    if (millis() - lastFpLog >= 30000)
+    {
       memlogTask("fp");
       lastFpLog = millis();
     }
@@ -3297,32 +3780,40 @@ void havefp() {
  *
  * @return boolean
  */
-boolean checkDaytime() {
+boolean checkDaytime()
+{
   time_t now = realtime();
 
   struct tm *timeinfo = localtime(&now);
 
   // จะส่งค่าออกมาถ้าเป็นช่วงกลางวัน
   int h = timeinfo->tm_hour;
-  if (h >= 6 && h <= 18) {
+  if (h >= 6 && h <= 18)
+  {
     return true;
   }
 
   return false;
 }
-void resetTed() {
+void resetTed()
+{
   // tde = 0; // เอาออกไป reset ตอนเช้า
   firstted = 0;
 }
 // find TDE
-void findTDE() {
+void findTDE()
+{
 
   // ทำงานช่วง 6 - 18.00
-  if (!checkDaytime()) {
+  if (!checkDaytime())
+  {
     resetTed();
-  } else {
+  }
+  else
+  {
     // ถ้า TDE  == 0
-    if (firstted == 0) {
+    if (firstted == 0)
+    {
       firstted = e; // กำหนด e เป็นตัวแรก
       tde = 0;      // reset ตอนเช้า
     }
@@ -3330,8 +3821,10 @@ void findTDE() {
     tde = e - firstted;
   }
 }
-void updatetimefn() {
-  if (updatetimecounter > configdata.updatetime) {
+void updatetimefn()
+{
+  if (updatetimecounter > configdata.updatetime)
+  {
     memlogTask("timeUp");
     updatetimecounter = 0;
     updateTime();
@@ -3340,29 +3833,37 @@ void updatetimefn() {
 
 // Standalone function to check connectivity to 192.168.88.1 and reconnect if
 // needed
-bool checkConnectivityToGateway() {
+bool checkConnectivityToGateway()
+{
   return checkAndReconnectToIP("192.168.88.1", 10000);
 }
 
 // Function to manually trigger connection check and reconnection
-void manualConnectionCheck() {
+void manualConnectionCheck()
+{
   Serial.println("Manual connection check triggered");
-  if (checkConnectivityToGateway()) {
+  if (checkConnectivityToGateway())
+  {
     Serial.println("Manual connection check: SUCCESS");
-  } else {
+  }
+  else
+  {
     Serial.println("Manual connection check: FAILED");
   }
 }
 
-void timetotm() {
-  if (configdata.havetm) {
+void timetotm()
+{
+  if (configdata.havetm)
+  {
     time_t t = realtime();
     struct tm *timeinfo = localtime(&t);
 
     int hh = timeinfo->tm_hour;
     int mm = timeinfo->tm_min;
     static int lastMin = -1;
-    if (mm != lastMin) {
+    if (mm != lastMin)
+    {
       memlogTask("tm", hh * 100 + mm);
       lastMin = mm;
     }
@@ -3378,7 +3879,8 @@ void timetotm() {
     Serial.printf("%02d:%02d\n", hh, mm);
   }
 }
-void readSoivalue() {
+void readSoivalue()
+{
   digitalWrite(configdata.soienablepin, HIGH);
   delay(500);
   int moisture = analogRead(soisensorPin);
@@ -3396,17 +3898,21 @@ void readSoivalue() {
   snprintf(logmsg, sizeof(logmsg), "pct=%d raw=%d", moisturePercent, moisture);
   memlogAdd(MEMLOG_SOI, moisturePercent, logmsg);
 }
-void havesoi() {
-  if (configdata.havesoisensor && millis() >= nextreadsoi) {
+void havesoi()
+{
+  if (configdata.havesoisensor && millis() >= nextreadsoi)
+  {
     memlogTask("soi");
     readSoivalue();
     nextreadsoi = millis() + configdata.nextreadsoi;
   }
 }
 
-void findwetair() {
+void findwetair()
+{
 
-  if (findsoinow) {
+  if (findsoinow)
+  {
     memlogTask("findSoi");
     memlogAdd(MEMLOG_SOI, 0, "cal findsoi start");
     canuseled = 0;
@@ -3414,11 +3920,13 @@ void findwetair() {
     MoveAvg air(15);
 
     digitalWrite(2, 0);
-    for (int i = 0; i < 60; i++) {
+    for (int i = 0; i < 60; i++)
+    {
       digitalWrite(2, !digitalRead(2));
       delay(200);
     }
-    for (int i = 0; i < 15; i++) {
+    for (int i = 0; i < 15; i++)
+    {
       wet.pushValue(analogRead(A0));
       delay(2000);
       digitalWrite(2, !digitalRead(2));
@@ -3426,11 +3934,13 @@ void findwetair() {
     WaterValue = wet.av();
     cfg.addConfig("wetvalue", WaterValue);
     digitalWrite(2, 0);
-    for (int i = 0; i < 60; i++) {
+    for (int i = 0; i < 60; i++)
+    {
       digitalWrite(2, !digitalRead(2));
       delay(200);
     }
-    for (int i = 0; i < 15; i++) {
+    for (int i = 0; i < 15; i++)
+    {
       air.pushValue(analogRead(A0));
       delay(2000);
       digitalWrite(2, !digitalRead(2));
@@ -3445,9 +3955,24 @@ void findwetair() {
     memlogAdd(MEMLOG_SOI, WaterValue, logmsg);
   }
 }
-void loop() {
-  if (!configdata.stanalone) {
-    havekey();
+/**
+ * @brief run light task
+ *
+ */
+void lighttask()
+{
+  if (configdata.havelight)
+  {
+
+    light.update();
+    a0value = light.getCachedLightLevel();
+  }
+}
+void loop()
+{
+  if (!configdata.stanalone)
+  {
+    // havekey();
     checkintask();
     displaytmptask();
     apmodetask();
@@ -3474,13 +3999,20 @@ void loop() {
     timetotm();
     havesoi();
     findwetair();
-  } else {
+    lighttask();
+
+    io.update();
+  }
+  else
+  {
     runs();
   }
 }
 
-boolean haveportrun() {
-  for (int i = 0; i < ioport; i++) {
+boolean haveportrun()
+{
+  for (int i = 0; i < ioport; i++)
+  {
     if (ports[i].delay > 0)
       return true;
   }
