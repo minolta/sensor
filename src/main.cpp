@@ -3441,7 +3441,7 @@ void setup()
     Wire.begin(D2, D1);
     Wire.setClock(100000);
   }
-  setport();
+
   if (cfg.getIntConfig("haveoled"))
   {
     setupoled();
@@ -3544,6 +3544,7 @@ void setup()
   }
   // setWiFiEvent();
   io.begin();
+  setport();
 }
 void runs()
 {
