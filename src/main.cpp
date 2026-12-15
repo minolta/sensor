@@ -44,8 +44,12 @@
 #include <ir_Midea.h>
 #include <time.h>
 #include "Light.h"
+#include "confightml.h"
 
 #include <PortTimerController.h>
+
+String name = "nodemcu";
+
 PortTimerController io; // สำหรับ io
 Light light;
 
@@ -71,7 +75,7 @@ Htask *hservice = new Htask();
 // The serial connection to the GPS device
 PZEM004Tv30 pzem(&Serial);
 SoftwareSerial ss(RXPin, TXPin);
-const String version = "228";
+const String version = "233";
 boolean findsoinow = false;
 void findwetair();
 #define xs 40
@@ -441,6 +445,7 @@ void setuplight()
 void loadconfigtoram()
 {
   Serial.println("Load config to ram");
+  name = cfg.getConfig("name", "Sensor device");
   configdata.maxconnecttimeout =
       cfg.getIntConfig("maxconnecttimeout", 60); // 1 for test ap mode
   configdata.checkconnectiontime = cfg.getIntConfig("checkconnectiontime", 600);
@@ -467,6 +472,7 @@ void loadconfigtoram()
   configdata.havesonic = cfg.getIntConfig("havesonic", 0);
   configdata.havefastport = cfg.getIntConfig("havefastport", 0);
   configdata.wifitimeout = cfg.getIntConfig("wifitimeout", 60);
+
   if (configdata.wifitimeout <= 0)
     configdata.wifitimeout = 60;
   configdata.checkintime = cfg.getIntConfig("checkintime", 600);
@@ -604,7 +610,7 @@ float tempC;
 KAnalog analog;
 
 #define cccc D6;
-String name = "nodemcu";
+
 const byte hx711_data_pin = D1;
 const byte hx711_clock_pin = D2;
 // Q2HX711 hx711(hx711_data_pin, hx711_clock_pin);
@@ -1072,6 +1078,7 @@ void setport()
   {
     pinMode(D5, portconfig.D5value);
     digitalWrite(D5, portconfig.D5initvalue);
+    io.setInitValue("D5", portconfig.D5initvalue, 0.0);
   }
   if (portconfig.D6value == 0)
     pinMode(D6, INPUT_PULLUP);
@@ -1079,6 +1086,7 @@ void setport()
   {
     pinMode(D6, portconfig.D6value);
     digitalWrite(D6, portconfig.D6initvalue);
+    io.setInitValue("D6", portconfig.D6initvalue, 0.0);
   }
   if (portconfig.D7value == 0)
     pinMode(D7, INPUT_PULLUP);
@@ -1086,6 +1094,7 @@ void setport()
   {
     pinMode(D7, portconfig.D7value);
     digitalWrite(D7, portconfig.D7initvalue);
+    io.setInitValue("D7", portconfig.D7initvalue, 0.0);
   }
   pinMode(D8, portconfig.D8value);
   digitalWrite(D8, portconfig.D8initvalue);
