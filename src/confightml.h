@@ -83,8 +83,8 @@ const char configfile_html[] PROGMEM = R"rawliteral(
       }
       .meta-row {
         display: grid;
-        grid-template-columns: repeat(4, 1fr);
-        gap: 16px;
+        grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+        gap: 14px;
         padding: 16px 18px;
         background: #121826;
         border: 1px solid #1e293b;
@@ -98,9 +98,18 @@ const char configfile_html[] PROGMEM = R"rawliteral(
         margin-bottom: 4px;
       }
       .meta-row span {
-        font-size: 1.05rem;
+        font-size: 1rem;
         font-weight: 600;
         color: #f1f5f9;
+        word-break: break-word;
+      }
+      .meta-ip {
+        font-family: Consolas, monospace;
+        color: #22d3ee !important;
+      }
+      .meta-ssid {
+        font-family: Consolas, monospace;
+        color: #38bdf8 !important;
       }
       .main-grid {
         display: grid;
@@ -799,6 +808,8 @@ const char configfile_html[] PROGMEM = R"rawliteral(
         if (!s) return;
         var fields = [
             ["name", "name"],
+            ["ip", "ip"],
+            ["ssid", "ssid"],
             ["version", "version"],
             ["heap", "heap"],
             ["uptime", "uptime"],
@@ -831,9 +842,33 @@ const char configfile_html[] PROGMEM = R"rawliteral(
         }
         s.innerHTML = h;
       }
+      function extractIp(o) {
+        if (!o || typeof o !== "object") return "";
+        var keys = ["ip", "local_ip", "sta_ip", "wifi_ip"],
+          i;
+        for (i = 0; i < keys.length; i++) {
+          if (keys[i] in o && o[keys[i]] !== null && o[keys[i]] !== undefined && String(o[keys[i]]).trim() !== "") {
+            return String(o[keys[i]]);
+          }
+        }
+        return "";
+      }
+      function extractSsid(o) {
+        if (!o || typeof o !== "object") return "";
+        var keys = ["ssid", "wifi_ssid", "sta_ssid"],
+          i;
+        for (i = 0; i < keys.length; i++) {
+          if (keys[i] in o && o[keys[i]] !== null && o[keys[i]] !== undefined && String(o[keys[i]]).trim() !== "") {
+            return String(o[keys[i]]);
+          }
+        }
+        return "";
+      }
       function updateStatus(o) {
         var el,
           n = document.getElementById("devName"),
+          ipEl = document.getElementById("devIp"),
+          ssidEl = document.getElementById("devSsd"),
           v = document.getElementById("devVersion");
         var u = document.getElementById("devUptime"),
           h = document.getElementById("devHeap");
@@ -845,6 +880,10 @@ const char configfile_html[] PROGMEM = R"rawliteral(
               : "description" in o
               ? o.description
               : "—";
+        var ipVal = extractIp(o);
+        if (ipEl && ipVal) ipEl.textContent = ipVal;
+        var ssidVal = extractSsid(o);
+        if (ssidEl && ssidVal) ssidEl.textContent = ssidVal;
         if (v && "version" in o) v.textContent = o.version;
         if (u && "uptime" in o) u.textContent = fmtUptime(o.uptime);
         if (h && "heap" in o) h.textContent = o.heap;
@@ -884,6 +923,8 @@ const char configfile_html[] PROGMEM = R"rawliteral(
         updatePortsTable(o);
         var live = [
           ["name", "name"],
+          ["ip", "ip"],
+          ["ssid", "ssid"],
           ["version", "version"],
           ["heap", "heap"],
           ["uptime", "uptime"],
@@ -906,10 +947,16 @@ const char configfile_html[] PROGMEM = R"rawliteral(
         ];
         for (i = 0; i < live.length; i++) {
           el = document.getElementById("lv_" + live[i][0]);
-          if (el && live[i][1] in o) {
-            var val = o[live[i][1]];
-            if (live[i][0] === "uptime") val = fmtUptime(val);
-            el.textContent = String(val);
+          if (el) {
+            if (live[i][0] === "ip" && ipVal) {
+              el.textContent = ipVal;
+            } else if (live[i][0] === "ssid" && ssidVal) {
+              el.textContent = ssidVal;
+            } else if (live[i][1] in o) {
+              var val = o[live[i][1]];
+              if (live[i][0] === "uptime") val = fmtUptime(val);
+              el.textContent = String(val);
+            }
           }
         }
       }
@@ -1007,6 +1054,8 @@ const char configfile_html[] PROGMEM = R"rawliteral(
         </div>
         <div class="meta-row">
           <div><label>DEVICE NAME</label><span id="devName">—</span></div>
+          <div><label>IP ADDRESS</label><span class="meta-ip" id="devIp">—</span></div>
+          <div><label>WIFI SSID</label><span class="meta-ssid" id="devSsd">—</span></div>
           <div><label>VERSION</label><span id="devVersion">—</span></div>
           <div><label>UPTIME</label><span id="devUptime">—</span></div>
           <div><label>FREE HEAP</label><span id="devHeap">—</span></div>
@@ -1227,6 +1276,7 @@ const char configfile_html[] PROGMEM = R"rawliteral(
     </div>
   </body>
 </html>
+
 
 )rawliteral";
 
