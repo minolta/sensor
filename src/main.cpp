@@ -44,10 +44,16 @@
 #include <ir_Midea.h>
 #include <time.h>
 #include "Light.h"
+#include "confightml.h"
 
 #include <PortTimerController.h>
+
+String name = "nodemcu";
+
 PortTimerController io; // สำหรับ io
 Light light;
+
+boolean torestart = false;
 int timezone = 25000;
 void readSoivalue();
 boolean dotState = false;
@@ -69,7 +75,7 @@ Htask *hservice = new Htask();
 // The serial connection to the GPS device
 PZEM004Tv30 pzem(&Serial);
 SoftwareSerial ss(RXPin, TXPin);
-const String version = "226";
+const String version = "236";
 boolean findsoinow = false;
 void findwetair();
 #define xs 40
@@ -349,6 +355,7 @@ struct
   int havelight = 0;  // สำหรับบอกว่าใช้กำเปิดปิดไฟ auto ผ่าน PIR
   int lightpir = D5;  // Port สำหรับ อ่าน PIR
   int lightport = D6; // port สำหรับคุม relay
+  int lightauto = 0;
   int lightA0 = A0;
   int lightLightThreshold = 500; // ระดับแสงกำหนดเปิด
   int lightopentime = 0;         // เวลา เปิด ไฟ
@@ -433,12 +440,15 @@ void setuplight()
   light.setLedpin(configdata.lightport);
   light.setPIRpin(configdata.lightpir);
   light.setLightThreshold(configdata.lightLightThreshold);
+
+  light.setAutoOpen(configdata.lightauto);
   light.begin();
   Serial.println("Set up light");
 }
 void loadconfigtoram()
 {
   Serial.println("Load config to ram");
+  name = cfg.getConfig("name", "Sensor device");
   configdata.maxconnecttimeout =
       cfg.getIntConfig("maxconnecttimeout", 60); // 1 for test ap mode
   configdata.checkconnectiontime = cfg.getIntConfig("checkconnectiontime", 600);
@@ -465,6 +475,7 @@ void loadconfigtoram()
   configdata.havesonic = cfg.getIntConfig("havesonic", 0);
   configdata.havefastport = cfg.getIntConfig("havefastport", 0);
   configdata.wifitimeout = cfg.getIntConfig("wifitimeout", 60);
+
   if (configdata.wifitimeout <= 0)
     configdata.wifitimeout = 60;
   configdata.checkintime = cfg.getIntConfig("checkintime", 600);
@@ -561,6 +572,7 @@ void loadconfigtoram()
   configdata.lightLightThreshold = cfg.getIntConfig("lightLightthreshold", 500);
   configdata.lightpir = cfg.getIntConfig("lightpir", D5);   // port ที่ต่อ PIR
   configdata.lightport = cfg.getIntConfig("lightport", D6); // ต่อ relay
+  configdata.lightauto = cfg.getIntConfig("lightauto", 0);
   if (configdata.havelight)
   {
     setuplight();
@@ -602,7 +614,7 @@ float tempC;
 KAnalog analog;
 
 #define cccc D6;
-String name = "nodemcu";
+
 const byte hx711_data_pin = D1;
 const byte hx711_clock_pin = D2;
 // Q2HX711 hx711(hx711_data_pin, hx711_clock_pin);
@@ -1070,6 +1082,7 @@ void setport()
   {
     pinMode(D5, portconfig.D5value);
     digitalWrite(D5, portconfig.D5initvalue);
+    io.setInitValue("D5", portconfig.D5initvalue, 0.0);
   }
   if (portconfig.D6value == 0)
     pinMode(D6, INPUT_PULLUP);
@@ -1077,6 +1090,7 @@ void setport()
   {
     pinMode(D6, portconfig.D6value);
     digitalWrite(D6, portconfig.D6initvalue);
+    io.setInitValue("D6", portconfig.D6initvalue, 0.0);
   }
   if (portconfig.D7value == 0)
     pinMode(D7, INPUT_PULLUP);
@@ -1084,6 +1098,7 @@ void setport()
   {
     pinMode(D7, portconfig.D7value);
     digitalWrite(D7, portconfig.D7initvalue);
+    io.setInitValue("D7", portconfig.D7initvalue, 0.0);
   }
   pinMode(D8, portconfig.D8value);
   digitalWrite(D8, portconfig.D8initvalue);
@@ -2191,6 +2206,8 @@ void setHttp()
     if (p == NULL) {
       port = D5;
       v = "1";
+      p = "D5";
+      
     }
     
     
@@ -2252,8 +2269,8 @@ void setHttp()
 
   server.on("/restart", HTTP_GET, [](AsyncWebServerRequest *request)
             {
-    request->send(200, "application/json", "{\"reset\":\"ok\"}");
-    ESP.restart(); });
+    request->send(200, "application/json", "{\"restart \":\"ok\"}");
+    torestart= true; });
   server.on("/ota", HTTP_GET, [](AsyncWebServerRequest *request)
             {
     request->send(200, "application/json", "{\"status\":\"ok\",\"message\":\"OTA update triggered\"}");
@@ -3437,7 +3454,7 @@ void setup()
     Wire.begin(D2, D1);
     Wire.setClock(100000);
   }
-  setport();
+
   if (cfg.getIntConfig("haveoled"))
   {
     setupoled();
@@ -3540,6 +3557,7 @@ void setup()
   }
   // setWiFiEvent();
   io.begin();
+  setport();
 }
 void runs()
 {
@@ -4002,6 +4020,11 @@ void loop()
     lighttask();
 
     io.update();
+
+    if (torestart)
+    {
+      ESP.restart();
+    }
   }
   else
   {
