@@ -75,7 +75,7 @@ Htask *hservice = new Htask();
 // The serial connection to the GPS device
 PZEM004Tv30 pzem(&Serial);
 SoftwareSerial ss(RXPin, TXPin);
-const String version = "236";
+const String version = "237";
 boolean findsoinow = false;
 void findwetair();
 #define xs 40
@@ -357,9 +357,10 @@ struct
   int lightport = D6; // port สำหรับคุม relay
   int lightauto = 0;
   int lightA0 = A0;
-  int lightLightThreshold = 500; // ระดับแสงกำหนดเปิด
-  int lightopentime = 0;         // เวลา เปิด ไฟ
-  int lightdetectime = 0;        // เวลาสำหรับหน่วงก่อนเปิดไฟ
+  int lightLightThreshold = 500;  // ระดับแสงกำหนดเปิด
+  int lightAutoThreadshold = 600; // เป็นตัวกำหนดเวลาเปิดไฟเอง
+  int lightopentime = 0;          // เวลา เปิด ไฟ
+  int lightdetectime = 0;         // เวลาสำหรับหน่วงก่อนเปิดไฟ
 
 } configdata;
 
@@ -440,7 +441,7 @@ void setuplight()
   light.setLedpin(configdata.lightport);
   light.setPIRpin(configdata.lightpir);
   light.setLightThreshold(configdata.lightLightThreshold);
-
+  light.setAutoOpenThreshold(configdata.lightAutoThreadshold);
   light.setAutoOpen(configdata.lightauto);
   light.begin();
   Serial.println("Set up light");
@@ -570,6 +571,7 @@ void loadconfigtoram()
   configdata.lightdetectime = cfg.getIntConfig("lightdetectime", 5); // หน่วงเวลา
   configdata.lightopentime = cfg.getIntConfig("lightopentime", 500); // เวลาในการเปิด
   configdata.lightLightThreshold = cfg.getIntConfig("lightLightthreshold", 500);
+  configdata.lightAutoThreadshold = cfg.getIntConfig("lightautothreadshold", 500);
   configdata.lightpir = cfg.getIntConfig("lightpir", D5);   // port ที่ต่อ PIR
   configdata.lightport = cfg.getIntConfig("lightport", D6); // ต่อ relay
   configdata.lightauto = cfg.getIntConfig("lightauto", 0);
