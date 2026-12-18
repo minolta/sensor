@@ -75,7 +75,7 @@ Htask *hservice = new Htask();
 // The serial connection to the GPS device
 PZEM004Tv30 pzem(&Serial);
 SoftwareSerial ss(RXPin, TXPin);
-const String version = "237";
+const String version = "238";
 boolean findsoinow = false;
 void findwetair();
 #define xs 40
@@ -1073,11 +1073,31 @@ void readPm()
 void setport()
 {
 
-  pinMode(D1, OUTPUT); // เป็น output
-  pinMode(D2, OUTPUT);
+  // pinMode(D1, OUTPUT); // เป็น output
+  // pinMode(D2, OUTPUT);
+
+  if (portconfig.D1value == 0)
+    pinMode(D1, INPUT_PULLUP);
+  else
+  {
+    pinMode(D1, portconfig.D1value);
+    digitalWrite(D1, portconfig.D1initvalue);
+    io.setInitValue("D1", portconfig.D1initvalue, 0.0);
+  }
+
+  if (portconfig.D2value == 0)
+    pinMode(D2, INPUT_PULLUP);
+  else
+  {
+    pinMode(D2, portconfig.D2value);
+    digitalWrite(D2, portconfig.D2initvalue);
+    io.setInitValue("D2", portconfig.D2initvalue, 0.0);
+  }
+
 
   pinMode(D3, portconfig.D3value);
   digitalWrite(D3, portconfig.D3initvalue);
+
   if (portconfig.D5value == 0)
     pinMode(D5, INPUT_PULLUP);
   else
