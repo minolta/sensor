@@ -75,7 +75,7 @@ Htask *hservice = new Htask();
 // The serial connection to the GPS device
 PZEM004Tv30 pzem(&Serial);
 SoftwareSerial ss(RXPin, TXPin);
-const String version = "238";
+const String version = "240";
 boolean findsoinow = false;
 void findwetair();
 #define xs 40
@@ -361,7 +361,7 @@ struct
   int lightAutoThreadshold = 600; // เป็นตัวกำหนดเวลาเปิดไฟเอง
   int lightopentime = 0;          // เวลา เปิด ไฟ
   int lightdetectime = 0;         // เวลาสำหรับหน่วงก่อนเปิดไฟ
-
+  int A0TUNE = 0; //สำหรับปรับค่า A0 เพิ่มหรือลด
 } configdata;
 
 struct
@@ -575,6 +575,7 @@ void loadconfigtoram()
   configdata.lightpir = cfg.getIntConfig("lightpir", D5);   // port ที่ต่อ PIR
   configdata.lightport = cfg.getIntConfig("lightport", D6); // ต่อ relay
   configdata.lightauto = cfg.getIntConfig("lightauto", 0);
+  configdata.A0TUNE = cfg.getIntConfig("a0tune",0);//สำหรับปรับ A0
   if (configdata.havelight)
   {
     setuplight();
@@ -3925,10 +3926,10 @@ void readSoivalue()
   delay(500);
   int moisture = analogRead(soisensorPin);
   digitalWrite(configdata.soienablepin, LOW);
-  a0value = moisture;
+  a0value = moisture+configdata.A0TUNE; // มี A0 tune 
   Serial.print("Analog output: ");
   Serial.println(moisture);
-  int moisturePercent = map(moisture, AirValue, WaterValue, 0, 100);
+  int moisturePercent = map(moisture+configdata.A0TUNE, AirValue, WaterValue, 0, 100);
   Serial.print("H ");
   Serial.print(moisturePercent);
   pfHum = moisturePercent;
