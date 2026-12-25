@@ -75,7 +75,7 @@ Htask *hservice = new Htask();
 // The serial connection to the GPS device
 PZEM004Tv30 pzem(&Serial);
 SoftwareSerial ss(RXPin, TXPin);
-const String version = "240";
+const String version = "241";
 boolean findsoinow = false;
 void findwetair();
 #define xs 40
@@ -355,13 +355,14 @@ struct
   int havelight = 0;  // สำหรับบอกว่าใช้กำเปิดปิดไฟ auto ผ่าน PIR
   int lightpir = D5;  // Port สำหรับ อ่าน PIR
   int lightport = D6; // port สำหรับคุม relay
+  int lightstatus = D3;
   int lightauto = 0;
   int lightA0 = A0;
   int lightLightThreshold = 500;  // ระดับแสงกำหนดเปิด
   int lightAutoThreadshold = 600; // เป็นตัวกำหนดเวลาเปิดไฟเอง
   int lightopentime = 0;          // เวลา เปิด ไฟ
   int lightdetectime = 0;         // เวลาสำหรับหน่วงก่อนเปิดไฟ
-  int A0TUNE = 0; //สำหรับปรับค่า A0 เพิ่มหรือลด
+  int A0TUNE = 0;                 // สำหรับปรับค่า A0 เพิ่มหรือลด
 } configdata;
 
 struct
@@ -440,6 +441,7 @@ void setuplight()
   light.setLightThreshold(configdata.lightLightThreshold);
   light.setLedpin(configdata.lightport);
   light.setPIRpin(configdata.lightpir);
+  light.setStatusPin(D3);
   light.setLightThreshold(configdata.lightLightThreshold);
   light.setAutoOpenThreshold(configdata.lightAutoThreadshold);
   light.setAutoOpen(configdata.lightauto);
@@ -575,7 +577,8 @@ void loadconfigtoram()
   configdata.lightpir = cfg.getIntConfig("lightpir", D5);   // port ที่ต่อ PIR
   configdata.lightport = cfg.getIntConfig("lightport", D6); // ต่อ relay
   configdata.lightauto = cfg.getIntConfig("lightauto", 0);
-  configdata.A0TUNE = cfg.getIntConfig("a0tune",0);//สำหรับปรับ A0
+  configdata.lightstatus = cfg.getIntConfig("lightstatus", D3);
+  configdata.A0TUNE = cfg.getIntConfig("a0tune", 0); // สำหรับปรับ A0
   if (configdata.havelight)
   {
     setuplight();
@@ -1094,7 +1097,6 @@ void setport()
     digitalWrite(D2, portconfig.D2initvalue);
     io.setInitValue("D2", portconfig.D2initvalue, 0.0);
   }
-
 
   pinMode(D3, portconfig.D3value);
   digitalWrite(D3, portconfig.D3initvalue);
@@ -3573,14 +3575,15 @@ void setup()
     nextreadsoi = millis() + configdata.nextreadsoi;
   }
 
+  // setWiFiEvent();
+  io.begin();
+  setport();
+
   if (configdata.havelight)
   {
 
     setuplight();
   }
-  // setWiFiEvent();
-  io.begin();
-  setport();
 }
 void runs()
 {
@@ -3926,10 +3929,10 @@ void readSoivalue()
   delay(500);
   int moisture = analogRead(soisensorPin);
   digitalWrite(configdata.soienablepin, LOW);
-  a0value = moisture+configdata.A0TUNE; // มี A0 tune 
+  a0value = moisture + configdata.A0TUNE; // มี A0 tune
   Serial.print("Analog output: ");
   Serial.println(moisture);
-  int moisturePercent = map(moisture+configdata.A0TUNE, AirValue, WaterValue, 0, 100);
+  int moisturePercent = map(moisture + configdata.A0TUNE, AirValue, WaterValue, 0, 100);
   Serial.print("H ");
   Serial.print(moisturePercent);
   pfHum = moisturePercent;
