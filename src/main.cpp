@@ -76,7 +76,7 @@ Htask *hservice = new Htask();
 // The serial connection to the GPS device
 PZEM004Tv30 pzem(&Serial);
 SoftwareSerial ss(RXPin, TXPin);
-const String version = "248";
+const String version = "249";
 boolean findsoinow = false;
 void findwetair();
 #define xs 40
@@ -1418,11 +1418,7 @@ size_t makeStatusJson(char *buf, size_t cap)
     doc["currentflow"] = waterFlow.getWindowPulses();
     doc["totalflow"] = waterFlow.getTotalPulses();
   }
-  else
-  {
-    doc["currentflow"] = flow_frequency;
-    doc["totalflow"] = totalflow_frequency;
-  }
+ 
 
   doc["errormessage"] = errormessage;
   if (cfg.getIntConfig("havepm25"))
@@ -1472,8 +1468,7 @@ size_t makeStatusJson(char *buf, size_t cap)
   doc["tde"] = tde;
   doc["firsttde"] = firstted;
   doc["mills"] = millis();
-  doc["flow"] = flow_frequency;
-  doc["totalflow"] = totalflow_frequency;
+
   doc["localtimestamp"] = realtime();
   doc["lasttimestart"] = timestamp;
   doc["fulldate"] = fulldate();
