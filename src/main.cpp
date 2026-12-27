@@ -46,6 +46,8 @@
 #include "Light.h"
 #include "confightml.h"
 
+#include "FlowMonitor.h"
+
 #include <PortTimerController.h>
 
 String name = "nodemcu";
@@ -78,6 +80,7 @@ SoftwareSerial ss(RXPin, TXPin);
 const String version = "241";
 boolean findsoinow = false;
 void findwetair();
+FlowMonitor flowMonitor;
 #define xs 40
 #define ys 15
 #define pingPin D1
@@ -138,6 +141,10 @@ long readdhttime = 0;
 long porttrick = 0;
 long readdstime = 0;
 long apmodetime = 0;
+// water  limit
+int waterlimitime = 0;         // เป็นเวลาที่หยุดใช้น้ำ
+int waterlimitport = D7;       // สำหรับตัดอ่าน ตัววัดน้ำไหลผ่าน
+int currentwateroverlimit = 0; // เป็นตัวนับว่าใช้น้ำเกินกี่รอบแล้ว
 String message = "";
 String errormessage = "";
 long reada0time = 0;
@@ -432,6 +439,34 @@ void findwet(AsyncWebServerRequest *request)
   // หาเวลา diff เวลาเรียก time stamp จะเอา diff ไปบวกกับ millis()
   // ทำให้ได้ค่าเวลาที่จริง
 }
+void setupFlowMonitor()
+{
+  FlowMonitor::Config cfg;
+  cfg.enabled = configdata.havewater != 0;
+  cfg.flowLow = configdata.flowlow;
+  cfg.checkIntervalSec = configdata.flowchecktime;
+  cfg.failLimit = configdata.flowfailcount > 0
+                      ? configdata.flowfailcount
+                      : (configdata.flowlimittims > 0 ? configdata.flowlimittims : 3);
+  cfg.waitAfterFailSec =
+      configdata.flowwaittimes > 0
+          ? (unsigned long)configdata.flowwaittimes
+          : (configdata.waterlimtwaitovertimes > 0
+                 ? (unsigned long)configdata.waterlimtwaitovertimes
+                 : 1200UL);
+
+  flowMonitor.setConfig(cfg);
+  flowMonitor.setLogCallbacks(
+      [](int level, int val, const String &msg)
+      {
+        memlogAdd(static_cast<MemLogType>(level), val, msg);
+      },
+      [](const char *tag, int val)
+      { memlogTask(tag, val); });
+
+  flowMonitor.begin(Warterinterruppin, FALLING);
+  flowMonitor.attachWaterLimitPin(waterlimitport, FALLING);
+}
 void setuplight()
 {
 
@@ -586,10 +621,6 @@ void loadconfigtoram()
   memlogSetSlots(cfg.getIntConfig("logslots", 16));
 }
 
-// water  limit
-int waterlimitime = 0;         // เป็นเวลาที่หยุดใช้น้ำ
-int waterlimitport = D7;       // สำหรับตัดอ่าน ตัววัดน้ำไหลผ่าน
-int currentwateroverlimit = 0; // เป็นตัวนับว่าใช้น้ำเกินกี่รอบแล้ว
 Dhtbuffer dhtbuffer;
 long otatime = 0;
 int readdhtstate = 0;
@@ -821,89 +852,177 @@ void updateNTP()
     updateRTC();
   }
 }
+unsigned long resolveFlowWaitSec()
+{
+  if (configdata.flowwaittimes > 0)
+  {
+    return (unsigned long)configdata.flowwaittimes;
+  }
+  if (configdata.waterlimtwaitovertimes > 0)
+  {
+    return (unsigned long)configdata.waterlimtwaitovertimes;
+  }
+  return 900UL; // ค่าเริ่มต้น 15 นาที (ถ้าอยากได้ 30 นาทีให้เปลี่ยนเป็น 1800UL)
+}
 
+void syncFlowMonitorConfig()
+{
+  FlowMonitor::Config cfg = flowMonitor.config();
+  cfg.enabled = configdata.havewater != 0;
+  cfg.flowLow = configdata.flowlow;
+  cfg.checkIntervalSec = configdata.flowchecktime > 0 ? configdata.flowchecktime : 5UL;
+  cfg.failLimit = configdata.flowfailcount > 0
+                      ? configdata.flowfailcount
+                      : (configdata.flowlimittims > 0 ? configdata.flowlimittims : 3);
+  cfg.waitAfterFailSec = resolveFlowWaitSec();
+  flowMonitor.setConfig(cfg);
+}
+bool canStartPumpPort(int portIndex, unsigned long nowMs)
+{
+  if (flowMonitor.isPortBlocked(nowMs, ports[portIndex].flowfailtime))
+  {
+    unsigned long remSec = flowMonitor.remainingBlockSec(nowMs, ports[portIndex].flowfailtime);
+    Serial.printf("Port %d blocked by flow fail, %lu sec left\n", ports[portIndex].port, remSec);
+    return false;
+  }
+  return true;
+}
 void portcheck()
 {
-
-  for (int i = 0; i < ioport; i++)
-  {
-
-    unsigned long t = millis();
-    if (configdata.havewater)
+  /*
+    for (int i = 0; i < ioport; i++)
     {
-      if (ports[i].run == 1 && ports[i].flowchecktime <= t)
+
+      unsigned long t = millis();
+      if (configdata.havewater)
       {
-        memlogTask("flow", i);
-        if (flow_frequency <=
-            configdata.flowlow) // ดูค่าใน flow_frequency
-                                // น้อยกว่าที่กำหนดหรือเปล่าถ้าน้อยปิดระบบเลย
+        if (ports[i].run == 1 && ports[i].flowchecktime <= t)
         {
-          // ถ่าไม่มีการไหลของน้ำเลยให้หยุด port เลย flow ต่อกับ D6
-          ports[i].run = 0;
-          ports[i].endtime = 0;
-          digitalWrite(ports[i].port, ports[i].defaultvalue);
-          ports[i].flowfailcount++;
-          int limitTims =
-              configdata.flowfailcount > 0
-                  ? configdata.flowfailcount
-                  : (configdata.flowlimittims > 0 ? configdata.flowlimittims
-                                                  : 3);
-          int waitOverSec = configdata.flowwaittimes > 0
-                                ? configdata.flowwaittimes
-                                : (configdata.waterlimtwaitovertimes > 0
-                                       ? configdata.waterlimtwaitovertimes
-                                       : 1200);
-          if (ports[i].flowfailcount >= limitTims)
+          memlogTask("flow", i);
+          if (flow_frequency <=
+              configdata.flowlow) // ดูค่าใน flow_frequency
+                                  // น้อยกว่าที่กำหนดหรือเปล่าถ้าน้อยปิดระบบเลย
           {
-            errormessage = "Flow fail count is  " +
-                           String(ports[i].flowfailcount) + " spend " +
-                           String(waitOverSec);
-            memlogAdd(MEMLOG_ERROR, ports[i].flowfailcount, errormessage);
-            ports[i].flowfailtime =
-                t + ((unsigned long)waitOverSec * 1000); // กำหนดเวลาหยุดทำงาน
-            ports[i].flowfailcount = 0;                  // reset count for next attempt
+            // ถ่าไม่มีการไหลของน้ำเลยให้หยุด port เลย flow ต่อกับ D6
+            ports[i].run = 0;
+            ports[i].endtime = 0;
+            digitalWrite(ports[i].port, ports[i].defaultvalue);
+            ports[i].flowfailcount++;
+            int limitTims =
+                configdata.flowfailcount > 0
+                    ? configdata.flowfailcount
+                    : (configdata.flowlimittims > 0 ? configdata.flowlimittims
+                                                    : 3);
+            int waitOverSec = configdata.flowwaittimes > 0
+                                  ? configdata.flowwaittimes
+                                  : (configdata.waterlimtwaitovertimes > 0
+                                         ? configdata.waterlimtwaitovertimes
+                                         : 1200);
+            if (ports[i].flowfailcount >= limitTims)
+            {
+              errormessage = "Flow fail count is  " +
+                             String(ports[i].flowfailcount) + " spend " +
+                             String(waitOverSec);
+              memlogAdd(MEMLOG_ERROR, ports[i].flowfailcount, errormessage);
+              ports[i].flowfailtime =
+                  t + ((unsigned long)waitOverSec * 1000); // กำหนดเวลาหยุดทำงาน
+              ports[i].flowfailcount = 0;                  // reset count for next attempt
+            }
+            else
+            {
+              message = "Open pump but no flow off pump";
+              errormessage = "Have flow " + String(flow_frequency) + " < " +
+                             String(configdata.flowlow) + " off pump ";
+              memlogAdd(MEMLOG_ERROR, flow_frequency, errormessage);
+              Serial.println(message);
+              flow_frequency = 0;
+            }
           }
           else
           {
-            message = "Open pump but no flow off pump";
-            errormessage = "Have flow " + String(flow_frequency) + " < " +
-                           String(configdata.flowlow) + " off pump ";
-            memlogAdd(MEMLOG_ERROR, flow_frequency, errormessage);
-            Serial.println(message);
+            message = "Have flow " + String(flow_frequency) + " > " +
+                      String(configdata.flowlow) + " runok set next check ";
+            errormessage = "";
             flow_frequency = 0;
+
+            ports[i].flowfailcount = 0; // ถ้าน้ำมาแล้ว reset ใหม่
+            ports[i].flowfailtime = 0;  // ถ้าน้ำมาแล้ว reset ใหม่
+
+            ports[i].flowchecktime =
+                t + (configdata.flowchecktime * 1000); // ปรับเวลาตรวจสอบรอบหน้า
+
+            Serial.println(message);
           }
         }
-        else
+      }
+      // end job
+
+      if (ports[i].run == 1 && ports[i].endtime <= t)
+      {
+        Serial.println("Check port");
+        Serial.print("Port  ");
+        Serial.println(ports[i].port);
+        Serial.print(" Delay ");
+        Serial.println(ports[i].delay);
+        ports[i].run = 0;
+        ports[i].endtime = 0;
+        digitalWrite(ports[i].port, ports[i].defaultvalue);
+        memlogTask("port", ports[i].port);
+        Serial.println("End job");
+      }
+    }
+    */
+
+  unsigned long t = millis();
+  for (int i = 0; i < ioport; i++)
+  {
+    if (ports[i].run == 1 && flowMonitor.isPortBlocked(t, ports[i].flowfailtime))
+    {
+      ports[i].run = 0;
+      ports[i].endtime = 0;
+      ports[i].flowchecktime = 0;
+      digitalWrite(ports[i].port, ports[i].defaultvalue);
+      continue;
+    }
+
+    bool stopPort = false;
+    auto r = flowMonitor.checkPort(i,
+                                   ports[i].run == 1,
+                                   t,
+                                   ports[i].flowchecktime,
+                                   ports[i].flowfailcount,
+                                   ports[i].flowfailtime,
+                                   stopPort);
+
+    if (r.checked)
+    {
+      if (stopPort)
+      {
+        ports[i].run = 0;
+        ports[i].endtime = 0;
+        digitalWrite(ports[i].port, ports[i].defaultvalue);
+        if (r.error.length())
+          errormessage = r.error;
+        if (r.message.length())
         {
-          message = "Have flow " + String(flow_frequency) + " > " +
-                    String(configdata.flowlow) + " runok set next check ";
-          errormessage = "";
-          flow_frequency = 0;
-
-          ports[i].flowfailcount = 0; // ถ้าน้ำมาแล้ว reset ใหม่
-          ports[i].flowfailtime = 0;  // ถ้าน้ำมาแล้ว reset ใหม่
-
-          ports[i].flowchecktime =
-              t + (configdata.flowchecktime * 1000); // ปรับเวลาตรวจสอบรอบหน้า
-
+          message = r.message;
           Serial.println(message);
         }
       }
+      else if (r.message.length())
+      {
+        errormessage = "";
+        Serial.println(r.message);
+      }
     }
-    // end job
 
     if (ports[i].run == 1 && ports[i].endtime <= t)
     {
-      Serial.println("Check port");
-      Serial.print("Port  ");
-      Serial.println(ports[i].port);
-      Serial.print(" Delay ");
-      Serial.println(ports[i].delay);
       ports[i].run = 0;
       ports[i].endtime = 0;
+      ports[i].flowchecktime = 0;
       digitalWrite(ports[i].port, ports[i].defaultvalue);
       memlogTask("port", ports[i].port);
-      Serial.println("End job");
     }
   }
 }
@@ -3584,6 +3703,7 @@ void setup()
 
     setuplight();
   }
+  setupFlowMonitor();
 }
 void runs()
 {
