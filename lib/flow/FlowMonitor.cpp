@@ -18,7 +18,14 @@ void IRAM_ATTR FlowMonitor::onFlowIsr()
         _instance->_pulseTotal++;
     }
 }
-
+int FlowMonitor::getCuurentToitalUse()
+{
+    return _instance->_pulseTotal;
+}
+int FlowMonitor::getCuurentUse()
+{
+    return _instance->_waterUse;
+}
 /**
  * @brief Interrupt Service Routine สำหรับขาจำกัดการใช้น้ำ (Water Limit)
  * นับจำนวนพัลส์การใช้น้ำ และล้างสถานะว่าไม่มีการใช้น้ำ (_idleWaterFlag = 0)

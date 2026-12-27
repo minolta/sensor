@@ -77,7 +77,7 @@ Htask *hservice = new Htask();
 // The serial connection to the GPS device
 PZEM004Tv30 pzem(&Serial);
 SoftwareSerial ss(RXPin, TXPin);
-const String version = "241";
+const String version = "242";
 boolean findsoinow = false;
 void findwetair();
 FlowMonitor flowMonitor;
@@ -464,7 +464,7 @@ void setupFlowMonitor()
       [](const char *tag, int val)
       { memlogTask(tag, val); });
 
-  flowMonitor.begin(Warterinterruppin, FALLING);
+  flowMonitor.begin(waterlimitport, FALLING);
   flowMonitor.attachWaterLimitPin(waterlimitport, FALLING);
 }
 void setuplight()
@@ -1464,8 +1464,9 @@ size_t makeStatusJson(char *buf, size_t cap)
   doc["tde"] = tde;
   doc["firsttde"] = firstted;
   doc["mills"] = millis();
-  doc["flow"] = flow_frequency;
-  doc["totalflow"] = totalflow_frequency;
+  if (!flowMonitor.isWaterIdle())
+    doc["flow"] = flowMonitor.getCuurentUse();
+  doc["totalflow"] = flowMonitor.getCuurentToitalUse();
   doc["localtimestamp"] = realtime();
   doc["lasttimestart"] = timestamp;
   doc["fulldate"] = fulldate();

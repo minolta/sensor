@@ -48,7 +48,8 @@ public:
     void setLogCallbacks(LogFn errLog, TaskLogFn taskLog);
 
     void armPort(unsigned long nowMs, unsigned long &ioFlowCheckTimeMs);
-
+    int getCuurentUse(void);
+    int getCuurentToitalUse(void);
     CheckResult checkPort(int portIndex,
                           bool portRunning,
                           unsigned long nowMs,
