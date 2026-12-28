@@ -47,7 +47,8 @@
 #include "confightml.h"
 
 #include <PortTimerController.h>
-
+#include "WaterFlowMonitor.h"
+WaterFlowMonitor waterFlow;
 String name = "nodemcu";
 
 PortTimerController io; // สำหรับ io
@@ -75,7 +76,7 @@ Htask *hservice = new Htask();
 // The serial connection to the GPS device
 PZEM004Tv30 pzem(&Serial);
 SoftwareSerial ss(RXPin, TXPin);
-const String version = "241";
+const String version = "249";
 boolean findsoinow = false;
 void findwetair();
 #define xs 40
@@ -585,7 +586,64 @@ void loadconfigtoram()
   }
   memlogSetSlots(cfg.getIntConfig("logslots", 16));
 }
+void setupWaterRoutes()
+{
+  server.on("/api/water/status", HTTP_GET, [](AsyncWebServerRequest *request)
+            {
+    StaticJsonDocument<768> doc; // หรือ DynamicJsonDocument doc(768);
 
+    doc["have_water"] = configdata.havewater;
+    doc["flow_low_config"] = configdata.flowlow;
+    doc["flow_check_time_s"] = configdata.flowchecktime;
+    doc["water_use"] = wateruse;
+    doc["idle_water_limit"] = idlewaterlimit;
+
+    JsonObject flowObj = doc.createNestedObject("flow");
+    waterFlow.toJson(flowObj);
+
+    JsonArray portsArr = doc.createNestedArray("ports");
+    for (int i = 0; i < ioport; i++) {
+      if (ports[i].port == D5 || ports[i].run == 1) {
+        JsonObject p = portsArr.createNestedObject();
+        p["index"] = i;
+        p["port"] = ports[i].port;
+        p["run"] = ports[i].run;
+        p["default_value"] = ports[i].defaultvalue;
+        p["flow_fail_count"] = ports[i].flowfailcount;
+        p["flow_fail_time"] = ports[i].flowfailtime;
+        p["endtime"] = ports[i].endtime;
+      }
+    }
+
+    String response;
+    serializeJson(doc, response);
+
+    AsyncWebServerResponse* res = request->beginResponse(200, "application/json", response);
+    res->addHeader("Cache-Control", "no-store");
+    request->send(res); });
+}
+void setupwater()
+{
+  if (!configdata.havewater)
+    return;
+
+  unsigned long checkMs = (configdata.flowchecktime > 0) ? (configdata.flowchecktime * 1000UL) : 5000UL;
+  uint8_t maxFail = (configdata.flowfailcount > 0)
+                        ? configdata.flowfailcount
+                        : (configdata.flowlimittims > 0 ? configdata.flowlimittims : 3);
+  unsigned long waitSec = (configdata.flowwaittimes > 0)
+                              ? configdata.flowwaittimes
+                              : (configdata.waterlimtwaitovertimes > 0 ? configdata.waterlimtwaitovertimes : 1200UL);
+
+  // sensorPin = D5, pumpPin = D5 (หรือเปลี่ยนเป็นขา relay ปั๊มจริงถ้าแยกขา)
+  waterFlow.begin(D6,
+                  D5,
+                  portconfig.D5initvalue,
+                  (uint32_t)configdata.flowlow,
+                  checkMs,
+                  maxFail,
+                  waitSec * 1000UL);
+}
 // water  limit
 int waterlimitime = 0;         // เป็นเวลาที่หยุดใช้น้ำ
 int waterlimitport = D7;       // สำหรับตัดอ่าน ตัววัดน้ำไหลผ่าน
@@ -717,13 +775,13 @@ ICACHE_RAM_ATTR void waterlimitinterrup()
 }
 // สำหรับนับจำนวนน้ำที่ไหลผ่าน
 
-ICACHE_RAM_ATTR void flow() // Interrupt function
-{
+// ICACHE_RAM_ATTR void flow() // Interrupt function
+// {
 
-  flow_frequency++;
-  totalflow_frequency++;
-  // Serial.println(flow_frequency);
-}
+//   flow_frequency++;
+//   totalflow_frequency++;
+//   // Serial.println(flow_frequency);
+// }
 
 void displayTOTM(float d) { tm1.showNumberDec(d); }
 
@@ -825,87 +883,118 @@ void updateNTP()
 void portcheck()
 {
 
-  for (int i = 0; i < ioport; i++)
-  {
+  // unsigned long t = millis();
+  // for (int i = 0; i < ioport; i++)
+  // {
 
-    unsigned long t = millis();
-    if (configdata.havewater)
-    {
-      if (ports[i].run == 1 && ports[i].flowchecktime <= t)
-      {
-        memlogTask("flow", i);
-        if (flow_frequency <=
-            configdata.flowlow) // ดูค่าใน flow_frequency
-                                // น้อยกว่าที่กำหนดหรือเปล่าถ้าน้อยปิดระบบเลย
-        {
-          // ถ่าไม่มีการไหลของน้ำเลยให้หยุด port เลย flow ต่อกับ D6
-          ports[i].run = 0;
-          ports[i].endtime = 0;
-          digitalWrite(ports[i].port, ports[i].defaultvalue);
-          ports[i].flowfailcount++;
-          int limitTims =
-              configdata.flowfailcount > 0
-                  ? configdata.flowfailcount
-                  : (configdata.flowlimittims > 0 ? configdata.flowlimittims
-                                                  : 3);
-          int waitOverSec = configdata.flowwaittimes > 0
-                                ? configdata.flowwaittimes
-                                : (configdata.waterlimtwaitovertimes > 0
-                                       ? configdata.waterlimtwaitovertimes
-                                       : 1200);
-          if (ports[i].flowfailcount >= limitTims)
-          {
-            errormessage = "Flow fail count is  " +
-                           String(ports[i].flowfailcount) + " spend " +
-                           String(waitOverSec);
-            memlogAdd(MEMLOG_ERROR, ports[i].flowfailcount, errormessage);
-            ports[i].flowfailtime =
-                t + ((unsigned long)waitOverSec * 1000); // กำหนดเวลาหยุดทำงาน
-            ports[i].flowfailcount = 0;                  // reset count for next attempt
-          }
-          else
-          {
-            message = "Open pump but no flow off pump";
-            errormessage = "Have flow " + String(flow_frequency) + " < " +
-                           String(configdata.flowlow) + " off pump ";
-            memlogAdd(MEMLOG_ERROR, flow_frequency, errormessage);
-            Serial.println(message);
-            flow_frequency = 0;
-          }
-        }
-        else
-        {
-          message = "Have flow " + String(flow_frequency) + " > " +
-                    String(configdata.flowlow) + " runok set next check ";
-          errormessage = "";
-          flow_frequency = 0;
+  //   if (configdata.havewater && ports[i].run == 1 && ports[i].port == D5)
+  //   {
+  //     bool triggeredCooldown = false;
+  //     uint32_t observed = 0;
+  //     auto res = waterFlow.evaluatePump(true,
+  //                                       ports[i].port,
+  //                                       ports[i].defaultvalue,
+  //                                       &triggeredCooldown,
+  //                                       &observed);
 
-          ports[i].flowfailcount = 0; // ถ้าน้ำมาแล้ว reset ใหม่
-          ports[i].flowfailtime = 0;  // ถ้าน้ำมาแล้ว reset ใหม่
+  //     if (res == WaterFlowMonitor::CheckResult::LOW_FLOW_STOPPED)
+  //     {
+  //       ports[i].run = 0;
+  //       ports[i].endtime = 0;
+  //       if (triggeredCooldown)
+  //       {
+  //         ports[i].flowfailtime = millis() + waterFlow.cooldownRemainingMs();
+  //         memlogAdd(MEMLOG_ERROR, waterFlow.getTotalPulses(), "D5 flow low -> cooldown");
+  //       }
+  //       else
+  //       {
+  //         memlogAdd(MEMLOG_ERROR, observed, "D5 flow low -> stop");
+  //       }
+  //     }
+  //     else if (res == WaterFlowMonitor::CheckResult::COOLDOWN_ACTIVE)
+  //     {
+  //       ports[i].run = 0;
+  //       ports[i].endtime = 0;
+  //     }
+  //   }
 
-          ports[i].flowchecktime =
-              t + (configdata.flowchecktime * 1000); // ปรับเวลาตรวจสอบรอบหน้า
+  // if (configdata.havewater)
+  // {
+  //   if (ports[i].run == 1 && ports[i].flowchecktime <= t)
+  //   {
+  //     memlogTask("flow", i);
+  //     if (flow_frequency <=
+  //         configdata.flowlow) // ดูค่าใน flow_frequency
+  //                             // น้อยกว่าที่กำหนดหรือเปล่าถ้าน้อยปิดระบบเลย
+  //     {
+  //       // ถ่าไม่มีการไหลของน้ำเลยให้หยุด port เลย flow ต่อกับ D6
+  //       ports[i].run = 0;
+  //       ports[i].endtime = 0;
+  //       digitalWrite(ports[i].port, ports[i].defaultvalue);
+  //       ports[i].flowfailcount++;
+  //       int limitTims =
+  //           configdata.flowfailcount > 0
+  //               ? configdata.flowfailcount
+  //               : (configdata.flowlimittims > 0 ? configdata.flowlimittims
+  //                                               : 3);
+  //       int waitOverSec = configdata.flowwaittimes > 0
+  //                             ? configdata.flowwaittimes
+  //                             : (configdata.waterlimtwaitovertimes > 0
+  //                                    ? configdata.waterlimtwaitovertimes
+  //                                    : 1200);
+  //       if (ports[i].flowfailcount >= limitTims)
+  //       {
+  //         errormessage = "Flow fail count is  " +
+  //                        String(ports[i].flowfailcount) + " spend " +
+  //                        String(waitOverSec);
+  //         memlogAdd(MEMLOG_ERROR, ports[i].flowfailcount, errormessage);
+  //         ports[i].flowfailtime =
+  //             t + ((unsigned long)waitOverSec * 1000); // กำหนดเวลาหยุดทำงาน
+  //         ports[i].flowfailcount = 0;                  // reset count for next attempt
+  //       }
+  //       else
+  //       {
+  //         message = "Open pump but no flow off pump";
+  //         errormessage = "Have flow " + String(flow_frequency) + " < " +
+  //                        String(configdata.flowlow) + " off pump ";
+  //         memlogAdd(MEMLOG_ERROR, flow_frequency, errormessage);
+  //         Serial.println(message);
+  //         flow_frequency = 0;
+  //       }
+  //     }
+  //     else
+  //     {
+  //       message = "Have flow " + String(flow_frequency) + " > " +
+  //                 String(configdata.flowlow) + " runok set next check ";
+  //       errormessage = "";
+  //       flow_frequency = 0;
 
-          Serial.println(message);
-        }
-      }
-    }
-    // end job
+  //       ports[i].flowfailcount = 0; // ถ้าน้ำมาแล้ว reset ใหม่
+  //       ports[i].flowfailtime = 0;  // ถ้าน้ำมาแล้ว reset ใหม่
 
-    if (ports[i].run == 1 && ports[i].endtime <= t)
-    {
-      Serial.println("Check port");
-      Serial.print("Port  ");
-      Serial.println(ports[i].port);
-      Serial.print(" Delay ");
-      Serial.println(ports[i].delay);
-      ports[i].run = 0;
-      ports[i].endtime = 0;
-      digitalWrite(ports[i].port, ports[i].defaultvalue);
-      memlogTask("port", ports[i].port);
-      Serial.println("End job");
-    }
-  }
+  //       ports[i].flowchecktime =
+  //           t + (configdata.flowchecktime * 1000); // ปรับเวลาตรวจสอบรอบหน้า
+
+  //       Serial.println(message);
+  //     }
+  //   }
+  // }
+  // end job
+
+  // else if (ports[i].run == 1 && ports[i].endtime <= t)
+  // {
+  //   Serial.println("Check port");
+  //   Serial.print("Port  ");
+  //   Serial.println(ports[i].port);
+  //   Serial.print(" Delay ");
+  //   Serial.println(ports[i].delay);
+  //   ports[i].run = 0;
+  //   ports[i].endtime = 0;
+  //   digitalWrite(ports[i].port, ports[i].defaultvalue);
+  //   memlogTask("port", ports[i].port);
+  //   Serial.println("End job");
+  // }
+  // }
 }
 void readA0()
 {
@@ -1212,6 +1301,34 @@ size_t makeStatusJson(char *buf, size_t cap)
   const int buffersize = (cap > 2600) ? 2600 : (int)cap - 1;
   cfg.setbuffer(configdata.jsonbuffer);
   DynamicJsonDocument doc(buffersize);
+  if (configdata.havewater)
+  {
+    JsonObject waterObj = doc.createNestedObject("water");
+    waterObj["have_water"] = configdata.havewater;
+    waterObj["flow_low_config"] = configdata.flowlow;
+    waterObj["flow_check_time_s"] = configdata.flowchecktime;
+    waterObj["water_use"] = wateruse;
+    waterObj["idle_water_limit"] = idlewaterlimit;
+
+    JsonObject flowObj = waterObj.createNestedObject("flow");
+    waterFlow.toJson(flowObj);
+
+    JsonArray portsArr = waterObj.createNestedArray("ports");
+    for (int i = 0; i < ioport; i++)
+    {
+      if (ports[i].port == D5 || (ports[i].run == 1 && configdata.havewater))
+      {
+        JsonObject p = portsArr.createNestedObject();
+        p["index"] = i;
+        p["port"] = ports[i].port;
+        p["run"] = ports[i].run;
+        p["default_value"] = ports[i].defaultvalue;
+        p["flow_fail_count"] = ports[i].flowfailcount;
+        p["flow_fail_time"] = ports[i].flowfailtime;
+        p["endtime"] = ports[i].endtime;
+      }
+    }
+  }
   doc["description"] = configdata.description;
   doc["heap"] = system_get_free_heap_size();
   doc["version"] = version;
@@ -1295,8 +1412,14 @@ size_t makeStatusJson(char *buf, size_t cap)
   doc["datetime"] = formattedDate;
   doc["date"] = dayStamp;
   doc["time"] = timeStamp;
-  doc["currentflow"] = flow_frequency;
-  doc["totalflow"] = totalflow_frequency;
+
+  if (configdata.havewater)
+  {
+    doc["currentflow"] = waterFlow.getWindowPulses();
+    doc["totalflow"] = waterFlow.getTotalPulses();
+  }
+ 
+
   doc["errormessage"] = errormessage;
   if (cfg.getIntConfig("havepm25"))
   {
@@ -1345,8 +1468,7 @@ size_t makeStatusJson(char *buf, size_t cap)
   doc["tde"] = tde;
   doc["firsttde"] = firstted;
   doc["mills"] = millis();
-  doc["flow"] = flow_frequency;
-  doc["totalflow"] = totalflow_frequency;
+
   doc["localtimestamp"] = realtime();
   doc["lasttimestart"] = timestamp;
   doc["fulldate"] = fulldate();
@@ -1660,7 +1782,37 @@ void reada0()
     Serial.println(a0value);
   }
 }
+bool setWaterPort(const char *portName, uint8_t logic, float durationSec = 0.0F)
+{
+  int pin = getPort(String(portName));
 
+  // ถ้าเป็นพอร์ตปั๊มและกำลังติด cooldown ให้บล็อกไม่ให้เปิด
+  if (configdata.havewater && pin == D5 && logic != portconfig.D5initvalue && waterFlow.isInCooldown())
+  {
+    return false;
+  }
+
+  bool ok = io.setPort(portName, logic, durationSec);
+  if (!ok)
+  {
+    return false;
+  }
+
+  if (configdata.havewater && pin == D5)
+  {
+    if (logic != portconfig.D5initvalue)
+    {
+      unsigned long durMs = (durationSec > 0.0F) ? (unsigned long)(durationSec * 1000.0F) : 0UL;
+      waterFlow.notifyRunStarted(pin, durMs);
+    }
+    else
+    {
+      waterFlow.notifyRunStopped(pin);
+    }
+  }
+
+  return true;
+}
 void readTmp()
 {
   Serial.println("READ DS");
@@ -2238,7 +2390,8 @@ void setHttp()
     
     // addTorun(port, d.toInt(), v.toInt(), w.toInt());
     
-    io.setPort(p.c_str(),v.toInt(),d.toFloat());
+    // io.setPort(p.c_str(),v.toInt(),d.toFloat());
+    setWaterPort(p.c_str(),v.toInt(),d.toFloat());
     char logmsg[100];
     snprintf(logmsg, sizeof(logmsg), "run port%s delay logic ", &port);
     memlogAdd(MEMLOG_TASK, 1, logmsg);  
@@ -2843,25 +2996,25 @@ void initConfig()
   cfg.addConfig("haveoled", 0);
   cfg.addConfig("havewaterlimit", 0);
 }
-void setupwater()
-{
-  String p = cfg.getConfig("flowinterrrupport", "D6");
-  int pt = getPort(p);
-  pinMode(pt, INPUT);
-  if (configdata.havewaterlimit)
-  {
-    attachInterrupt(pt, waterlimitinterrup, RISING);
-  }
-  else
-  {
-    attachInterrupt(pt, flow, RISING); // Setup Interrupt
-  }
-  pinMode(waterlimitport, OUTPUT);
-  digitalWrite(waterlimitport, 0);
-  pinMode(REALYPORT, OUTPUT);
-  digitalWrite(REALYPORT, 0);
-  Serial.println("Setup Interrup  for water ...");
-}
+// void setupwater()
+// {
+//   String p = cfg.getConfig("flowinterrrupport", "D6");
+//   int pt = getPort(p);
+//   pinMode(pt, INPUT);
+//   if (configdata.havewaterlimit)
+//   {
+//     attachInterrupt(pt, waterlimitinterrup, RISING);
+//   }
+//   else
+//   {
+//     attachInterrupt(pt, flow, RISING); // Setup Interrupt
+//   }
+//   pinMode(waterlimitport, OUTPUT);
+//   digitalWrite(waterlimitport, 0);
+//   pinMode(REALYPORT, OUTPUT);
+//   digitalWrite(REALYPORT, 0);
+//   Serial.println("Setup Interrup  for water ...");
+// }
 void setupntp()
 {
   timeClient.begin();
@@ -3125,15 +3278,15 @@ void a0task()
 }
 void watertask()
 {
-  if (configdata.havewater && flow_frequency > 0)
-  {
-    static int lastFlow = -1;
-    if (flow_frequency != lastFlow)
-    {
-      memlogTask("water", flow_frequency);
-      lastFlow = flow_frequency;
-    }
-  }
+  // if (configdata.havewater && flow_frequency > 0)
+  // {
+  //   static int lastFlow = -1;
+  //   if (flow_frequency != lastFlow)
+  //   {
+  //     memlogTask("water", flow_frequency);
+  //     lastFlow = flow_frequency;
+  //   }
+  // }
 }
 void loadtask()
 {
@@ -3485,10 +3638,6 @@ void setup()
     setupoled();
   }
 
-  if (configdata.havewater)
-  {
-    setupwater();
-  }
   // if (configdata.havedht)
   // {
   //     dht.begin();
@@ -3581,8 +3730,13 @@ void setup()
 
   if (configdata.havelight)
   {
-
     setuplight();
+  }
+
+  if (configdata.havewater)
+  {
+    setupwater();
+    setupWaterRoutes();
   }
 }
 void runs()
@@ -3999,6 +4153,7 @@ void findwetair()
     memlogAdd(MEMLOG_SOI, WaterValue, logmsg);
   }
 }
+
 /**
  * @brief run light task
  *
@@ -4046,7 +4201,7 @@ void loop()
     lighttask();
 
     io.update();
-
+    waterFlow.update();
     if (torestart)
     {
       ESP.restart();
