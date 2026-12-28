@@ -775,13 +775,13 @@ ICACHE_RAM_ATTR void waterlimitinterrup()
 }
 // สำหรับนับจำนวนน้ำที่ไหลผ่าน
 
-ICACHE_RAM_ATTR void flow() // Interrupt function
-{
+// ICACHE_RAM_ATTR void flow() // Interrupt function
+// {
 
-  flow_frequency++;
-  totalflow_frequency++;
-  // Serial.println(flow_frequency);
-}
+//   flow_frequency++;
+//   totalflow_frequency++;
+//   // Serial.println(flow_frequency);
+// }
 
 void displayTOTM(float d) { tm1.showNumberDec(d); }
 
